@@ -1,9 +1,6 @@
-
 pandas
 matplotlib
-seaborn
-jupyter
+streamlit
 requests
 beautifulsoup4
-streamlit
 reportlab
