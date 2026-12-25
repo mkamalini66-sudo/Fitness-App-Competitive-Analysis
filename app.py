@@ -1,3 +1,4 @@
+
 import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -12,38 +13,33 @@ st.set_page_config(
 st.title("Fitness Application Competitive Analysis")
 st.subheader("Nike Training Club vs Freeletics")
 
-# Load main research data
+# 1. Main research data
 data = pd.read_csv("data/verified_research.csv")
 
 data["Workout_Count"] = data["Workout_Features"].apply(
     lambda x: len(str(x).split(";"))
 )
 
-# Dashboard metrics
 col1, col2, col3 = st.columns(3)
-
 col1.metric("Applications", len(data))
 col2.metric("Nike Features", data.iloc[0]["Workout_Count"])
 col3.metric("Freeletics Features", data.iloc[1]["Workout_Count"])
 
 st.divider()
 
-# Workout comparison
+# 2. Workout comparison
 st.header("1. Workout Feature Comparison")
 
 fig, ax = plt.subplots(figsize=(9, 5))
-
 ax.bar(data["App_Name"], data["Workout_Count"])
-ax.set_title("Fitness App Workout Feature Comparison")
-ax.set_xlabel("Applications")
+ax.set_title("Workout Feature Comparison")
 ax.set_ylabel("Number of Listed Features")
-
 st.pyplot(fig)
 plt.close(fig)
 
 st.divider()
 
-# Application details
+# 3. Application details
 st.header("2. Application Details")
 
 selected_app = st.selectbox(
@@ -60,42 +56,40 @@ st.write("Content Type:", app["Content_Type"])
 
 st.divider()
 
-# SEO analysis
+# 4. SEO analysis
 st.header("3. Website SEO Analysis")
 
 seo_file = "reports/seo_analysis_results.csv"
 
 if os.path.exists(seo_file):
     seo_data = pd.read_csv(seo_file)
-
     st.dataframe(seo_data, use_container_width=True)
 
     st.download_button(
-        label="Download SEO Research CSV",
-        data=seo_data.to_csv(index=False),
-        file_name="seo_analysis_results.csv",
-        mime="text/csv"
+        "Download SEO CSV",
+        seo_data.to_csv(index=False),
+        "seo_analysis_results.csv",
+        "text/csv"
     )
 else:
-    st.warning("Run seo_analysis.py to generate SEO results.")
+    st.warning("SEO research file not found.")
 
 st.divider()
 
-# Social media analysis
+# 5. Social media research
 st.header("4. Social Media Analysis")
 
 social_file = "data/social_media_research.csv"
 
 if os.path.exists(social_file):
     social_data = pd.read_csv(social_file)
-
     st.dataframe(social_data, use_container_width=True)
 
     st.download_button(
-        label="Download Social Media Research CSV",
-        data=social_data.to_csv(index=False),
-        file_name="social_media_research.csv",
-        mime="text/csv"
+        "Download Social Media CSV",
+        social_data.to_csv(index=False),
+        "social_media_research.csv",
+        "text/csv"
     )
 
     completed = social_data.groupby("Company")["Status"].apply(
@@ -108,34 +102,71 @@ if os.path.exists(social_file):
             .groupby("Company")["Platform"]
             .nunique()
         )
-
-        st.subheader("Verified Social Media Platform Comparison")
+        st.subheader("Verified Platform Comparison")
         st.bar_chart(platform_counts)
     else:
         st.info(
-            "Social media comparison is currently incomplete. "
-            "Verify the official accounts for both applications "
-            "before comparing platform counts."
+            "Comparison pending: verify official accounts for both apps."
         )
 else:
     st.warning("Social media research file not found.")
 
 st.divider()
 
-# Download main research data
-st.header("5. Download Project Data")
+# 6. Competitor scorecard
+st.header("5. Competitor Scorecard")
+
+scorecard_file = "data/competitor_scorecard.csv"
+
+if os.path.exists(scorecard_file):
+    scorecard = pd.read_csv(scorecard_file)
+
+    st.dataframe(scorecard, use_container_width=True)
+
+    st.subheader("Research Progress")
+
+    progress = scorecard.groupby("App_Name")["Research_Status"].apply(
+        lambda x: (x == "Verified").sum()
+    )
+
+    total = scorecard.groupby("App_Name")["Research_Status"].count()
+
+    progress_data = pd.DataFrame({
+        "Verified Areas": progress,
+        "Total Areas": total
+    })
+
+    progress_data["Pending Areas"] = (
+        progress_data["Total Areas"] - progress_data["Verified Areas"]
+    )
+
+    st.dataframe(progress_data, use_container_width=True)
+
+    st.download_button(
+        "Download Competitor Scorecard",
+        scorecard.to_csv(index=False),
+        "competitor_scorecard.csv",
+        "text/csv"
+    )
+else:
+    st.warning("Create data/competitor_scorecard.csv first.")
+
+st.divider()
+
+# 7. Main research download
+st.header("6. Download Project Data")
 
 st.download_button(
-    label="Download Main Research CSV",
-    data=data.to_csv(index=False),
-    file_name="fitness_app_research.csv",
-    mime="text/csv"
+    "Download Main Research CSV",
+    data.to_csv(index=False),
+    "fitness_app_research.csv",
+    "text/csv"
 )
 
 st.divider()
 
-# Project information
-st.header("6. Project Information")
+# 8. Project information
+st.header("7. Project Information")
 
 st.write("Project: Digital Competitive Analysis")
 st.write("Applications: Nike Training Club and Freeletics")
