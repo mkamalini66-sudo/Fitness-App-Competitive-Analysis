@@ -4,68 +4,36 @@ import pandas as pd
 import hashlib
 import secrets
 import hmac
-from pathlib import Path
 import config
-
-
-# ==========================================
-# USER DATABASE
-# ==========================================
 
 USER_FILE = config.DATA_DIR / "users.csv"
 
-USER_COLUMNS = [
-    "Username",
-    "Salt",
-    "Password_Hash"
-]
+USER_COLUMNS = ["Username", "Salt", "Password_Hash"]
 
 
 def initialize_users():
-
-    USER_FILE.parent.mkdir(
-        parents=True,
-        exist_ok=True
-    )
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
 
     if not USER_FILE.exists():
-
-        pd.DataFrame(
-            columns=USER_COLUMNS
-        ).to_csv(
-            USER_FILE,
-            index=False
+        pd.DataFrame(columns=USER_COLUMNS).to_csv(
+            USER_FILE, index=False
         )
 
 
 def load_users():
-
     initialize_users()
 
-    try:
-        return pd.read_csv(
-            USER_FILE,
-            dtype=str
-        ).fillna("")
-
-    except Exception:
-        return pd.DataFrame(columns=USER_COLUMNS)
+    return pd.read_csv(
+        USER_FILE,
+        dtype=str
+    ).fillna("")
 
 
 def save_users(users):
+    users.to_csv(USER_FILE, index=False)
 
-    users.to_csv(
-        USER_FILE,
-        index=False
-    )
-
-
-# ==========================================
-# PASSWORD HASHING
-# ==========================================
 
 def hash_password(password, salt):
-
     return hashlib.pbkdf2_hmac(
         "sha256",
         password.encode("utf-8"),
@@ -74,12 +42,7 @@ def hash_password(password, salt):
     ).hex()
 
 
-# ==========================================
-# REGISTER USER
-# ==========================================
-
 def register_user(username, password):
-
     username = username.strip()
 
     if len(username) < 3:
@@ -90,17 +53,11 @@ def register_user(username, password):
 
     users = load_users()
 
-    existing_users = users["Username"].str.lower().tolist()
-
-    if username.lower() in existing_users:
+    if users["Username"].str.lower().eq(username.lower()).any():
         return False, "Username already exists."
 
-    salt = secrets.token_bytes(16).hex()
-
-    password_hash = hash_password(
-        password,
-        salt
-    )
+    salt = secrets.token_hex(16)
+    password_hash = hash_password(password, salt)
 
     new_user = pd.DataFrame([{
         "Username": username,
@@ -108,176 +65,194 @@ def register_user(username, password):
         "Password_Hash": password_hash
     }])
 
-    users = pd.concat(
-        [users, new_user],
-        ignore_index=True
-    )
-
+    users = pd.concat([users, new_user], ignore_index=True)
     save_users(users)
 
-    return True, "Registration successful! Please login."
+    return True, "Registration successful! Please log in."
 
-
-# ==========================================
-# LOGIN USER
-# ==========================================
 
 def login_user(username, password):
-
     users = load_users()
-
     username = username.strip()
 
-    matched_users = users[
+    matching_users = users[
         users["Username"].str.lower() == username.lower()
     ]
 
-    if matched_users.empty:
+    if matching_users.empty:
         return False
 
-    user = matched_users.iloc[0]
-
-    salt = user["Salt"]
-
-    stored_hash = user["Password_Hash"]
+    user = matching_users.iloc[0]
 
     entered_hash = hash_password(
         password,
-        salt
+        user["Salt"]
     )
 
     return hmac.compare_digest(
-        stored_hash,
-        entered_hash
+        entered_hash,
+        user["Password_Hash"]
     )
 
 
-# ==========================================
-# AUTHENTICATION INTERFACE
-# ==========================================
+def change_user_password(username, current_password, new_password):
+    users = load_users()
+
+    matching_users = users[
+        users["Username"].str.lower() == username.lower()
+    ]
+
+    if matching_users.empty:
+        return False, "User account not found."
+
+    index = matching_users.index[0]
+    user = users.loc[index]
+
+    current_hash = hash_password(
+        current_password,
+        user["Salt"]
+    )
+
+    if not hmac.compare_digest(
+        current_hash,
+        user["Password_Hash"]
+    ):
+        return False, "Current password is incorrect."
+
+    if len(new_password) < 8:
+        return False, "New password must contain at least 8 characters."
+
+    if hmac.compare_digest(current_hash, hash_password(new_password, user["Salt"])):
+        return False, "New password must be different from the current password."
+
+    new_salt = secrets.token_hex(16)
+    new_hash = hash_password(new_password, new_salt)
+
+    users.loc[index, "Salt"] = new_salt
+    users.loc[index, "Password_Hash"] = new_hash
+
+    save_users(users)
+
+    return True, "Password changed successfully!"
+
 
 def show_authentication():
+    st.title("🔐 Fitness App Dashboard Login")
+    st.write("Login or create an account to access the dashboard.")
 
-    st.title("🔐 Fitness Analytics Account")
-
-    st.write(
-        "Login or create an account to access the dashboard."
-    )
-
-    login_tab, register_tab = st.tabs(
-        ["Login", "Register"]
-    )
-
-    # --------------------------------------
-    # LOGIN
-    # --------------------------------------
+    login_tab, register_tab = st.tabs(["Login", "Register"])
 
     with login_tab:
-
-        st.subheader("Welcome Back")
-
         with st.form("login_form"):
-
-            username = st.text_input(
-                "Username",
-                key="login_username"
-            )
-
+            username = st.text_input("Username")
             password = st.text_input(
                 "Password",
-                type="password",
-                key="login_password"
+                type="password"
             )
 
             submitted = st.form_submit_button(
                 "Login",
-                use_container_width=True
+                width="stretch"
             )
 
             if submitted:
-
                 if login_user(username, password):
-
-                    st.session_state.authenticated = True
-
-                    st.session_state.username = username.strip()
-
+                    st.session_state["authenticated"] = True
+                    st.session_state["username"] = username.strip()
                     st.success("Login successful!")
-
                     st.rerun()
-
                 else:
-
-                    st.error(
-                        "Invalid username or password."
-                    )
-
-    # --------------------------------------
-    # REGISTRATION
-    # --------------------------------------
+                    st.error("Invalid username or password.")
 
     with register_tab:
-
-        st.subheader("Create New Account")
-
         with st.form("register_form"):
-
-            new_username = st.text_input(
-                "Create Username",
-                key="register_username"
-            )
-
+            new_username = st.text_input("Create Username")
             new_password = st.text_input(
                 "Create Password",
-                type="password",
-                key="register_password"
+                type="password"
             )
-
             confirm_password = st.text_input(
                 "Confirm Password",
-                type="password",
-                key="confirm_password"
+                type="password"
             )
 
             submitted = st.form_submit_button(
                 "Register",
-                use_container_width=True
+                width="stretch"
             )
 
             if submitted:
-
-                if not new_username.strip():
-
-                    st.error("Please enter a username.")
-
-                elif new_password != confirm_password:
-
+                if new_password != confirm_password:
                     st.error("Passwords do not match.")
-
                 else:
-
                     success, message = register_user(
                         new_username,
                         new_password
                     )
 
                     if success:
-
                         st.success(message)
-
                     else:
-
                         st.error(message)
 
 
-# ==========================================
-# LOGOUT
-# ==========================================
+def show_change_password():
+    st.title("🔑 Change Password")
+
+    username = st.session_state.get("username", "")
+
+    if not username:
+        st.error("User session not found. Please log in again.")
+        return
+
+    st.write(f"Account: **{username}**")
+    st.info(
+        "Enter your current password before setting a new password."
+    )
+
+    with st.form("change_password_form"):
+        current_password = st.text_input(
+            "Current Password",
+            type="password"
+        )
+
+        new_password = st.text_input(
+            "New Password",
+            type="password"
+        )
+
+        confirm_password = st.text_input(
+            "Confirm New Password",
+            type="password"
+        )
+
+        submitted = st.form_submit_button(
+            "Update Password",
+            width="stretch"
+        )
+
+        if submitted:
+            if not current_password or not new_password or not confirm_password:
+                st.error("Please fill in all password fields.")
+
+            elif new_password != confirm_password:
+                st.error("New passwords do not match.")
+
+            else:
+                success, message = change_user_password(
+                    username,
+                    current_password,
+                    new_password
+                )
+
+                if success:
+                    st.success(message)
+                    st.info("Your new password will be used the next time you log in.")
+                else:
+                    st.error(message)
+
 
 def logout_user():
-
-    st.session_state.authenticated = False
-
-    st.session_state.username = ""
-
+    st.session_state["authenticated"] = False
+    st.session_state["username"] = ""
     st.rerun()
