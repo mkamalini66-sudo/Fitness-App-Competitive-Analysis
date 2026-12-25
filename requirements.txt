@@ -3,3 +3,6 @@ pandas
 matplotlib
 seaborn
 jupyter
+requests
+beautifulsoup4
+streamlit
