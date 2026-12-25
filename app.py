@@ -1,17 +1,25 @@
+
 import streamlit as st
 import pandas as pd
 import logging
 from pathlib import Path
+from io import BytesIO
 import config
 
-# ---------------- PAGE CONFIG ----------------
+# ==================================================
+# 1. PAGE CONFIGURATION
+# ==================================================
+
 st.set_page_config(
     page_title=config.DASHBOARD_TITLE,
     page_icon=config.DASHBOARD_ICON,
     layout="wide"
 )
 
-# ---------------- LOGGING ----------------
+# ==================================================
+# 2. LOGGING SYSTEM
+# ==================================================
+
 config.LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
 logging.basicConfig(
@@ -20,12 +28,20 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
-# ---------------- LOAD DATA ----------------
+logging.info("Dashboard started")
+
+
+# ==================================================
+# 3. LOAD CSV FILES
+# ==================================================
+
 def load_csv(file_path):
     try:
         if Path(file_path).exists():
             return pd.read_csv(file_path)
+
         return pd.DataFrame()
+
     except Exception as error:
         logging.error(f"Error loading {file_path}: {error}")
         return pd.DataFrame()
@@ -36,14 +52,24 @@ verified_df = load_csv(config.VERIFIED_DATA)
 social_df = load_csv(config.SOCIAL_DATA)
 scorecard_df = load_csv(config.SCORECARD_DATA)
 
-seo_df = load_csv(config.REPORTS_DIR / "seo_analysis_results.csv")
-validation_df = load_csv(config.REPORTS_DIR / "data_validation_report.csv")
+seo_df = load_csv(
+    config.REPORTS_DIR / "seo_analysis_results.csv"
+)
+
+validation_df = load_csv(
+    config.REPORTS_DIR / "data_validation_report.csv"
+)
 
 
-# ---------------- HELPER FUNCTIONS ----------------
+# ==================================================
+# 4. HELPER FUNCTIONS
+# ==================================================
+
 def get_workouts(value):
+
     if pd.isna(value):
         return []
+
     return [
         item.strip()
         for item in str(value).split(";")
@@ -55,48 +81,92 @@ def get_workout_count(value):
     return len(get_workouts(value))
 
 
-# ---------------- DASHBOARD TITLE ----------------
+def display_dataframe(dataframe):
+
+    if not dataframe.empty:
+        st.dataframe(
+            dataframe,
+            width="stretch",
+            hide_index=True
+        )
+    else:
+        st.info("No data available yet.")
+
+
+# ==================================================
+# 5. DASHBOARD TITLE
+# ==================================================
+
 st.title("💪 Fitness App Competitive Analysis")
+
 st.write(
     "A comparative study of Nike Training Club and Freeletics."
 )
 
+st.caption(
+    "Project Dashboard | Data Analysis | Competitor Research"
+)
+
 st.divider()
 
+
+# ==================================================
+# 6. CHECK MAIN DATA
+# ==================================================
+
 if fitness_df.empty:
+
     st.error("Fitness application data not found.")
-    st.info("Check data/fitness_apps.csv")
+
+    st.info(
+        "Please check data/fitness_apps.csv"
+    )
+
     st.stop()
 
 
-# ---------------- SEARCH AND FILTER ----------------
+# ==================================================
+# 7. SEARCH AND FILTER
+# ==================================================
+
 st.header("🔎 Search & Filter Applications")
 
 col1, col2 = st.columns(2)
 
 with col1:
+
     search_text = st.text_input(
-        "Search application",
-        placeholder="Nike or Freeletics"
+        "Search Application",
+        placeholder="Enter Nike or Freeletics"
     )
 
 with col2:
+
     if "Category" in fitness_df.columns:
+
         categories = sorted(
-            fitness_df["Category"].dropna().unique().tolist()
+            fitness_df["Category"]
+            .dropna()
+            .unique()
+            .tolist()
         )
+
         selected_categories = st.multiselect(
-            "Filter by category",
-            categories,
+            "Filter by Category",
+            options=categories,
             default=categories
         )
+
     else:
+
         selected_categories = []
+
 
 filtered_df = fitness_df.copy()
 
 if search_text:
-    mask = filtered_df.astype(str).apply(
+
+    search_mask = filtered_df.astype(str).apply(
         lambda column: column.str.contains(
             search_text,
             case=False,
@@ -104,47 +174,71 @@ if search_text:
         )
     ).any(axis=1)
 
-    filtered_df = filtered_df[mask]
+    filtered_df = filtered_df[search_mask]
+
 
 if "Category" in filtered_df.columns:
+
     filtered_df = filtered_df[
         filtered_df["Category"].isin(selected_categories)
     ]
 
-st.success(f"Found {len(filtered_df)} application(s).")
 
-st.dataframe(
-    filtered_df,
-    width="stretch",
-    hide_index=True
+st.success(
+    f"Found {len(filtered_df)} application(s)."
 )
+
+st.subheader("Filtered Application Details")
+
+display_dataframe(filtered_df)
 
 st.divider()
 
 
-# ---------------- PROJECT OVERVIEW ----------------
+# ==================================================
+# 8. PROJECT OVERVIEW
+# ==================================================
+
 st.header("📊 Project Overview")
 
 total_apps = len(fitness_df)
 
 if "Workout_Types" in fitness_df.columns:
+
     total_workouts = sum(
         get_workout_count(value)
         for value in fitness_df["Workout_Types"]
     )
+
 else:
+
     total_workouts = 0
+
 
 col1, col2, col3 = st.columns(3)
 
-col1.metric("Total Applications", total_apps)
-col2.metric("Workout Categories Listed", total_workouts)
-col3.metric("Filtered Applications", len(filtered_df))
+col1.metric(
+    "Total Applications",
+    total_apps
+)
+
+col2.metric(
+    "Workout Categories Listed",
+    total_workouts
+)
+
+col3.metric(
+    "Filtered Applications",
+    len(filtered_df)
+)
 
 st.divider()
 
 
-# ---------------- COMPARISON SUMMARY ----------------
+# ==================================================
+# 9. APPLICATION COMPARISON
+# ==================================================
+
 st.header("⚖️ Application Comparison Summary")
 
 required_columns = [
@@ -153,20 +247,25 @@ required_columns = [
     "Workout_Types"
 ]
 
-if all(column in fitness_df.columns for column in required_columns):
+comparison_df = pd.DataFrame()
+
+if all(
+    column in fitness_df.columns
+    for column in required_columns
+):
 
     comparison_df = fitness_df[
-        ["App_Name", "Subscription", "Workout_Types"]
+        required_columns
     ].copy()
 
     comparison_df["Workout Category Count"] = (
-        comparison_df["Workout_Types"].apply(get_workout_count)
+        comparison_df["Workout_Types"]
+        .apply(get_workout_count)
     )
 
     comparison_df["Workout Categories"] = (
-        comparison_df["Workout_Types"].apply(
-            lambda value: ", ".join(get_workouts(value))
-        )
+        comparison_df["Workout_Types"]
+        .apply(lambda value: ", ".join(get_workouts(value)))
     )
 
     comparison_display = comparison_df[
@@ -178,11 +277,7 @@ if all(column in fitness_df.columns for column in required_columns):
         ]
     ]
 
-    st.dataframe(
-        comparison_display,
-        width="stretch",
-        hide_index=True
-    )
+    display_dataframe(comparison_display)
 
     st.subheader("Workout Category Comparison")
 
@@ -192,34 +287,49 @@ if all(column in fitness_df.columns for column in required_columns):
 
     st.bar_chart(chart_df)
 
+    st.caption(
+        "Category counts reflect the dataset, "
+        "not the quality of the applications."
+    )
+
 else:
-    st.warning("Required comparison columns are missing.")
+
+    st.warning(
+        "Required comparison columns are missing."
+    )
+
 
 st.divider()
 
 
-# ---------------- AUTOMATIC INSIGHTS ----------------
+# ==================================================
+# 10. AUTOMATIC PROJECT INSIGHTS
+# ==================================================
+
 st.header("💡 Automatic Project Insights")
 
-if all(column in fitness_df.columns for column in required_columns):
+if not comparison_df.empty:
 
     for _, row in comparison_df.iterrows():
 
-        st.subheader(f"📱 {row['App_Name']}")
+        st.subheader(
+            f"📱 {row['App_Name']}"
+        )
 
         st.write(
             f"**Subscription:** {row['Subscription']}"
         )
 
         st.write(
-            f"**Workout categories listed:** "
+            f"**Workout Categories:** "
             f"{row['Workout Category Count']}"
         )
 
         st.write(
-            f"**Available categories:** "
+            f"**Available Workouts:** "
             f"{row['Workout Categories']}"
         )
+
 
     if len(comparison_df) >= 2:
 
@@ -232,140 +342,303 @@ if all(column in fitness_df.columns for column in required_columns):
         st.subheader("📌 Comparison Finding")
 
         if first_count > second_count:
+
             st.info(
-                f"{first_app['App_Name']} has more listed workout "
-                f"categories in this dataset."
+                f"{first_app['App_Name']} has more listed "
+                "workout categories in this dataset."
             )
 
         elif second_count > first_count:
+
             st.info(
-                f"{second_app['App_Name']} has more listed workout "
-                f"categories in this dataset."
+                f"{second_app['App_Name']} has more listed "
+                "workout categories in this dataset."
             )
 
         else:
+
             st.info(
-                "Both applications have the same number of "
-                "listed workout categories in this dataset."
+                "Both applications have the same number "
+                "of listed workout categories."
             )
 
         st.caption(
-            "These findings compare the dataset only. "
-            "A higher category count does not prove better app quality."
+            "This is a dataset-based comparison, "
+            "not an overall quality assessment."
         )
 
+
 st.divider()
 
 
-# ---------------- VERIFIED RESEARCH ----------------
+# ==================================================
+# 11. VERIFIED RESEARCH
+# ==================================================
+
 st.header("✅ Verified Research")
 
-if not verified_df.empty:
-    st.dataframe(
-        verified_df,
-        width="stretch",
-        hide_index=True
-    )
-else:
-    st.info("Verified research data is not available.")
+display_dataframe(verified_df)
 
 st.divider()
 
 
-# ---------------- SOCIAL MEDIA ----------------
+# ==================================================
+# 12. SOCIAL MEDIA RESEARCH
+# ==================================================
+
 st.header("📱 Social Media Research")
 
 if not social_df.empty:
-    st.dataframe(
-        social_df,
-        width="stretch",
-        hide_index=True
-    )
+
+    display_dataframe(social_df)
 
     if "Status" in social_df.columns:
-        status_counts = social_df["Status"].fillna(
-            "Unknown"
-        ).value_counts()
 
         st.subheader("Social Media Research Status")
+
+        status_counts = (
+            social_df["Status"]
+            .fillna("Unknown")
+            .value_counts()
+        )
+
         st.bar_chart(status_counts)
+
 else:
-    st.info("Social media research data is not available.")
+
+    st.info("Social media research is not available.")
 
 st.divider()
 
 
-# ---------------- SCORECARD ----------------
+# ==================================================
+# 13. COMPETITOR SCORECARD
+# ==================================================
+
 st.header("📋 Competitor Scorecard")
 
-if not scorecard_df.empty:
-    st.dataframe(
-        scorecard_df,
-        width="stretch",
-        hide_index=True
-    )
-else:
-    st.info("Competitor scorecard is not available.")
+display_dataframe(scorecard_df)
 
 st.divider()
 
 
-# ---------------- SEO ANALYSIS ----------------
+# ==================================================
+# 14. SEO ANALYSIS
+# ==================================================
+
 st.header("🌐 SEO Analysis")
 
-if not seo_df.empty:
-    st.dataframe(
-        seo_df,
-        width="stretch",
-        hide_index=True
-    )
-else:
-    st.info("SEO analysis report is not available.")
+display_dataframe(seo_df)
 
 st.divider()
 
 
-# ---------------- DATA VALIDATION ----------------
+# ==================================================
+# 15. DATA VALIDATION
+# ==================================================
+
 st.header("🧪 Data Validation Report")
 
-if not validation_df.empty:
-    st.dataframe(
-        validation_df,
-        width="stretch",
-        hide_index=True
-    )
-else:
-    st.info("Data validation report is not available.")
+display_dataframe(validation_df)
 
 st.divider()
 
 
-# ---------------- PDF DOWNLOAD ----------------
-st.header("📄 Download Project Report")
+# ==================================================
+# 16. CREATE EXCEL REPORT
+# ==================================================
+
+def create_excel_report():
+
+    output = BytesIO()
+
+    with pd.ExcelWriter(
+        output,
+        engine="openpyxl"
+    ) as writer:
+
+        # Sheet 1: Fitness Applications
+
+        fitness_df.to_excel(
+            writer,
+            sheet_name="Fitness Applications",
+            index=False
+        )
+
+        # Sheet 2: Comparison Summary
+
+        if not comparison_df.empty:
+
+            summary_df = comparison_df[
+                [
+                    "App_Name",
+                    "Subscription",
+                    "Workout Category Count",
+                    "Workout Categories"
+                ]
+            ].copy()
+
+            summary_df.to_excel(
+                writer,
+                sheet_name="Comparison Summary",
+                index=False
+            )
+
+        # Sheet 3: Verified Research
+
+        if not verified_df.empty:
+
+            verified_df.to_excel(
+                writer,
+                sheet_name="Verified Research",
+                index=False
+            )
+
+        # Sheet 4: Social Media
+
+        if not social_df.empty:
+
+            social_df.to_excel(
+                writer,
+                sheet_name="Social Media",
+                index=False
+            )
+
+        # Sheet 5: Scorecard
+
+        if not scorecard_df.empty:
+
+            scorecard_df.to_excel(
+                writer,
+                sheet_name="Scorecard",
+                index=False
+            )
+
+        # Sheet 6: SEO Analysis
+
+        if not seo_df.empty:
+
+            seo_df.to_excel(
+                writer,
+                sheet_name="SEO Analysis",
+                index=False
+            )
+
+        # Sheet 7: Data Validation
+
+        if not validation_df.empty:
+
+            validation_df.to_excel(
+                writer,
+                sheet_name="Data Validation",
+                index=False
+            )
+
+    output.seek(0)
+
+    return output.getvalue()
+
+
+# ==================================================
+# 17. EXCEL DOWNLOAD BUTTON
+# ==================================================
+
+st.header("📊 Download Excel Comparison Report")
+
+try:
+
+    excel_data = create_excel_report()
+
+    st.download_button(
+        label="📥 Download Excel Report",
+        data=excel_data,
+        file_name="Fitness_App_Competitive_Analysis.xlsx",
+        mime=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        )
+    )
+
+    st.success(
+        "Your Excel report is ready!"
+    )
+
+except Exception as error:
+
+    st.error(
+        f"Excel report creation failed: {error}"
+    )
+
+    logging.error(
+        f"Excel report error: {error}"
+    )
+
+
+st.divider()
+
+
+# ==================================================
+# 18. PDF DOWNLOAD
+# ==================================================
+
+st.header("📄 Download PDF Report")
 
 pdf_path = config.PDF_REPORT
 
-if pdf_path.exists():
+if Path(pdf_path).exists():
+
     with open(pdf_path, "rb") as pdf_file:
+
         st.download_button(
-            label="Download PDF Report",
+            label="📥 Download PDF Report",
             data=pdf_file,
             file_name="Fitness_App_Competitive_Analysis.pdf",
             mime="application/pdf"
         )
+
 else:
-    st.warning("PDF report is not available yet.")
+
+    st.warning(
+        "PDF report not found. "
+        "Run notebooks/create_pdf_report.py"
+    )
+
 
 st.divider()
 
 
-# ---------------- PROJECT INFORMATION ----------------
+# ==================================================
+# 19. PROJECT INFORMATION
+# ==================================================
+
 st.header("ℹ️ Project Information")
 
-st.write(f"**Project:** {config.PROJECT_NAME}")
-st.write(f"**Version:** {config.PROJECT_VERSION}")
-st.write(f"**Author:** {config.PROJECT_AUTHOR}")
+st.write(
+    f"**Project:** {config.PROJECT_NAME}"
+)
 
-st.success("Dashboard loaded successfully!")
+st.write(
+    f"**Version:** {config.PROJECT_VERSION}"
+)
+
+st.write(
+    f"**Author:** {config.PROJECT_AUTHOR}"
+)
+
+
+# ==================================================
+# 20. FOOTER
+# ==================================================
+
+st.divider()
+
+st.success(
+    "Fitness App Competitive Analysis Dashboard "
+    "loaded successfully!"
+)
+
+st.caption(
+    "Developed using Python, Pandas and Streamlit."
+)
 
 logging.info("Dashboard loaded successfully")
