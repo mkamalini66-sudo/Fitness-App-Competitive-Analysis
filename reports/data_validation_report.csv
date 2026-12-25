@@ -1,0 +1,5 @@
+File,Status,Rows,Missing_Columns,Missing_Values,Duplicate_Rows
+fitness_apps.csv,PASS,2,None,0,0
+verified_research.csv,PASS,2,None,0,0
+social_media_research.csv,PASS,6,None,0,0
+competitor_scorecard.csv,PASS,8,None,0,0
