@@ -1,7 +1,6 @@
 
 import streamlit as st
 import pandas as pd
-import matplotlib.pyplot as plt
 import logging
 from io import BytesIO
 from pathlib import Path
@@ -10,14 +9,11 @@ import config
 from auth import (
     show_authentication,
     show_change_password,
+    show_user_profile,
     logout_user
 )
 from research_tracker import show_research_tracker
 
-
-# --------------------------------------------------
-# PAGE CONFIGURATION
-# --------------------------------------------------
 
 st.set_page_config(
     page_title="Fitness App Competitive Analysis",
@@ -25,9 +21,8 @@ st.set_page_config(
     layout="wide"
 )
 
-# --------------------------------------------------
+
 # SESSION MANAGEMENT
-# --------------------------------------------------
 
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
@@ -36,18 +31,14 @@ if "username" not in st.session_state:
     st.session_state["username"] = ""
 
 
-# --------------------------------------------------
-# LOGIN PAGE
-# --------------------------------------------------
+# LOGIN
 
 if not st.session_state["authenticated"]:
     show_authentication()
     st.stop()
 
 
-# --------------------------------------------------
 # LOGGING
-# --------------------------------------------------
 
 config.LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -57,15 +48,8 @@ logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
-logging.info(
-    "Dashboard accessed by %s",
-    st.session_state["username"]
-)
 
-
-# --------------------------------------------------
-# HELPER FUNCTIONS
-# --------------------------------------------------
+# DATA LOADING
 
 def load_csv(file_path):
     try:
@@ -132,10 +116,6 @@ def show_download_button(file_path, label):
         st.caption(f"{file_path.name} is not available yet.")
 
 
-# --------------------------------------------------
-# LOAD DATA
-# --------------------------------------------------
-
 fitness_df = load_csv(config.FITNESS_DATA)
 verified_df = load_csv(config.VERIFIED_DATA)
 social_df = load_csv(config.SOCIAL_DATA)
@@ -150,9 +130,7 @@ validation_df = load_csv(
 )
 
 
-# --------------------------------------------------
 # SIDEBAR
-# --------------------------------------------------
 
 st.sidebar.title("💪 Fitness Analysis")
 
@@ -169,6 +147,7 @@ pages = [
     "SEO Analysis",
     "Data Validation",
     "Research Tracker",
+    "User Profile",
     "Change Password",
     "Download Reports",
     "About Project"
@@ -181,25 +160,16 @@ selected_page = st.sidebar.radio(
 
 st.sidebar.divider()
 
-if st.sidebar.button(
-    "🚪 Logout",
-    width="stretch"
-):
+if st.sidebar.button("🚪 Logout", width="stretch"):
     logout_user()
 
 
-# --------------------------------------------------
-# HOME PAGE
-# --------------------------------------------------
+# HOME
 
 if selected_page == "Home":
 
     st.title("💪 Fitness App Competitive Analysis")
     st.subheader("Nike Training Club vs Freeletics")
-
-    st.write(
-        "A comparative study of two popular fitness applications."
-    )
 
     st.success(
         f"Welcome, {st.session_state['username']}!"
@@ -208,16 +178,10 @@ if selected_page == "Home":
     col1, col2, col3 = st.columns(3)
 
     with col1:
-        st.metric(
-            "Applications",
-            len(fitness_df)
-        )
+        st.metric("Applications", len(fitness_df))
 
     with col2:
-        st.metric(
-            "Verified Research Records",
-            len(verified_df)
-        )
+        st.metric("Verified Research Records", len(verified_df))
 
     with col3:
         verified_accounts = 0
@@ -227,10 +191,7 @@ if selected_page == "Home":
                 social_df["Status"].astype(str).str.lower() == "verified"
             ).sum()
 
-        st.metric(
-            "Verified Social Records",
-            int(verified_accounts)
-        )
+        st.metric("Verified Social Records", int(verified_accounts))
 
     st.divider()
 
@@ -249,80 +210,59 @@ if selected_page == "Home":
     """)
 
 
-# --------------------------------------------------
 # APPLICATION COMPARISON
-# --------------------------------------------------
 
 elif selected_page == "Application Comparison":
 
     st.title("📊 Application Comparison")
-
     show_dataframe(fitness_df)
 
-    if not fitness_df.empty:
+    if not fitness_df.empty and "Workout_Types" in fitness_df.columns:
 
-        st.subheader("Workout Category Comparison")
+        comparison_data = []
 
-        if "Workout_Types" in fitness_df.columns:
+        for _, row in fitness_df.iterrows():
 
-            comparison_data = []
+            workout_text = str(row["Workout_Types"])
 
-            for _, row in fitness_df.iterrows():
-                workout_text = str(row["Workout_Types"])
+            workouts = [
+                item.strip()
+                for item in workout_text.split(";")
+                if item.strip() and item.lower() != "nan"
+            ]
 
-                if workout_text.strip() and workout_text.lower() != "nan":
-                    workouts = [
-                        item.strip()
-                        for item in workout_text.split(";")
-                        if item.strip()
-                    ]
-                else:
-                    workouts = []
+            comparison_data.append({
+                "App_Name": row.get("App_Name", "Unknown"),
+                "Workout_Count": len(workouts)
+            })
 
-                comparison_data.append({
-                    "App_Name": row.get("App_Name", "Unknown"),
-                    "Workout_Count": len(workouts)
-                })
+        chart_df = pd.DataFrame(comparison_data)
 
-            chart_df = pd.DataFrame(comparison_data)
+        if not chart_df.empty:
+            st.subheader("Workout Category Comparison")
+            st.bar_chart(chart_df.set_index("App_Name"))
 
-            if not chart_df.empty:
-                st.bar_chart(
-                    chart_df.set_index("App_Name")
-                )
-
-                st.caption(
-                    "Counts represent listed workout categories, "
-                    "not workout quality or effectiveness."
-                )
-
-        else:
-            st.warning("Workout_Types column is missing.")
+        st.caption(
+            "Counts represent listed categories, not workout quality."
+        )
 
 
-# --------------------------------------------------
 # VERIFIED RESEARCH
-# --------------------------------------------------
 
 elif selected_page == "Verified Research":
 
     st.title("✅ Verified Research")
-
     show_dataframe(verified_df)
 
     if not verified_df.empty and "Workout_Features" in verified_df.columns:
-
-        st.subheader("Workout Feature Count")
 
         feature_data = []
 
         for _, row in verified_df.iterrows():
 
-            feature_text = str(row["Workout_Features"])
-
             features = [
                 item.strip()
-                for item in feature_text.split(";")
+                for item in str(row["Workout_Features"]).split(";")
                 if item.strip() and item.lower() != "nan"
             ]
 
@@ -334,24 +274,15 @@ elif selected_page == "Verified Research":
         feature_df = pd.DataFrame(feature_data)
 
         if not feature_df.empty:
-            st.bar_chart(
-                feature_df.set_index("App_Name")
-            )
-
-        st.caption(
-            "Feature counts are based on the categories recorded "
-            "in the research CSV."
-        )
+            st.subheader("Workout Feature Count")
+            st.bar_chart(feature_df.set_index("App_Name"))
 
 
-# --------------------------------------------------
 # SOCIAL MEDIA RESEARCH
-# --------------------------------------------------
 
 elif selected_page == "Social Media Research":
 
     st.title("📱 Social Media Research")
-
     show_dataframe(social_df)
 
     if not social_df.empty and "Status" in social_df.columns:
@@ -366,85 +297,54 @@ elif selected_page == "Social Media Research":
 
         st.bar_chart(status_counts)
 
-        st.info(
-            "Only records marked Verified are counted as verified. "
-            "Pending records still require research."
-        )
 
-
-# --------------------------------------------------
 # COMPETITOR SCORECARD
-# --------------------------------------------------
 
 elif selected_page == "Competitor Scorecard":
 
     st.title("🏆 Competitor Scorecard")
-
     show_dataframe(scorecard_df)
 
-    st.write(
-        "Use this page to review the collected competitor "
-        "research and identify missing information."
-    )
 
-
-# --------------------------------------------------
 # SEO ANALYSIS
-# --------------------------------------------------
 
 elif selected_page == "SEO Analysis":
 
     st.title("🔎 SEO Analysis")
-
     show_dataframe(seo_df)
 
-    if seo_df.empty:
-        st.warning(
-            "SEO results are not available. Run "
-            "notebooks/seo_analysis.py first."
-        )
 
-
-# --------------------------------------------------
 # DATA VALIDATION
-# --------------------------------------------------
 
 elif selected_page == "Data Validation":
 
     st.title("🧪 Data Validation")
-
     show_dataframe(validation_df)
 
-    if validation_df.empty:
-        st.warning(
-            "Validation report is not available. Run "
-            "notebooks/data_validation.py first."
-        )
 
-
-# --------------------------------------------------
 # RESEARCH TRACKER
-# --------------------------------------------------
 
 elif selected_page == "Research Tracker":
 
     st.title("📝 Research Tracker")
-
     show_research_tracker()
 
 
-# --------------------------------------------------
+# USER PROFILE
+
+elif selected_page == "User Profile":
+
+    show_user_profile()
+
+
 # CHANGE PASSWORD
-# --------------------------------------------------
 
 elif selected_page == "Change Password":
 
     show_change_password()
 
 
-# --------------------------------------------------
 # DOWNLOAD REPORTS
-# --------------------------------------------------
 
 elif selected_page == "Download Reports":
 
@@ -508,9 +408,7 @@ elif selected_page == "Download Reports":
         )
 
 
-# --------------------------------------------------
 # ABOUT PROJECT
-# --------------------------------------------------
 
 elif selected_page == "About Project":
 
@@ -548,9 +446,7 @@ elif selected_page == "About Project":
     st.write("Project Author:", config.PROJECT_AUTHOR)
 
 
-# --------------------------------------------------
 # FOOTER
-# --------------------------------------------------
 
 st.divider()
 

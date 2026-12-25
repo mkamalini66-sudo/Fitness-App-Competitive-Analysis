@@ -4,11 +4,17 @@ import pandas as pd
 import hashlib
 import secrets
 import hmac
+from datetime import datetime
 import config
 
 USER_FILE = config.DATA_DIR / "users.csv"
 
-USER_COLUMNS = ["Username", "Salt", "Password_Hash"]
+USER_COLUMNS = [
+    "Username",
+    "Salt",
+    "Password_Hash",
+    "Created_At"
+]
 
 
 def initialize_users():
@@ -18,6 +24,20 @@ def initialize_users():
         pd.DataFrame(columns=USER_COLUMNS).to_csv(
             USER_FILE, index=False
         )
+        return
+
+    users = pd.read_csv(USER_FILE, dtype=str).fillna("")
+
+    # Preserve existing accounts and add the new date column.
+    if "Created_At" not in users.columns:
+        users["Created_At"] = ""
+
+    for column in USER_COLUMNS:
+        if column not in users.columns:
+            users[column] = ""
+
+    users = users[USER_COLUMNS]
+    users.to_csv(USER_FILE, index=False)
 
 
 def load_users():
@@ -62,7 +82,8 @@ def register_user(username, password):
     new_user = pd.DataFrame([{
         "Username": username,
         "Salt": salt,
-        "Password_Hash": password_hash
+        "Password_Hash": password_hash,
+        "Created_At": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     }])
 
     users = pd.concat([users, new_user], ignore_index=True)
@@ -122,7 +143,10 @@ def change_user_password(username, current_password, new_password):
     if len(new_password) < 8:
         return False, "New password must contain at least 8 characters."
 
-    if hmac.compare_digest(current_hash, hash_password(new_password, user["Salt"])):
+    if hmac.compare_digest(
+        current_hash,
+        hash_password(new_password, user["Salt"])
+    ):
         return False, "New password must be different from the current password."
 
     new_salt = secrets.token_hex(16)
@@ -206,9 +230,6 @@ def show_change_password():
         return
 
     st.write(f"Account: **{username}**")
-    st.info(
-        "Enter your current password before setting a new password."
-    )
 
     with st.form("change_password_form"):
         current_password = st.text_input(
@@ -247,9 +268,58 @@ def show_change_password():
 
                 if success:
                     st.success(message)
-                    st.info("Your new password will be used the next time you log in.")
                 else:
                     st.error(message)
+
+
+def show_user_profile():
+    st.title("👤 User Profile")
+
+    username = st.session_state.get("username", "")
+
+    if not username:
+        st.error("Please log in again.")
+        return
+
+    users = load_users()
+
+    matching_users = users[
+        users["Username"].str.lower() == username.lower()
+    ]
+
+    if matching_users.empty:
+        st.error("User profile not found.")
+        return
+
+    user = matching_users.iloc[0]
+
+    st.subheader("Account Information")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.metric("Username", user["Username"])
+
+    with col2:
+        st.metric("Account Status", "Active")
+
+    st.divider()
+
+    st.write("**Username:**", user["Username"])
+
+    created_at = user.get("Created_At", "")
+
+    if created_at:
+        st.write("**Registered On:**", created_at)
+    else:
+        st.write(
+            "**Registered On:** Date unavailable for this older account"
+        )
+
+    st.write("**Password:** Protected using password hashing")
+    st.info(
+        "For account security, never share your password with anyone."
+    )
 
 
 def logout_user():
