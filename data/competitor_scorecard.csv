@@ -1,9 +1,10 @@
+
 App_Name,Area,Strength,Limitation,Evidence_Source,Research_Status
-Nike Training Club,Workout Features,To be researched,To be researched,https://www.nike.com/ntc-app,Pending
-Nike Training Club,Personalization,To be researched,To be researched,https://www.nike.com/ntc-app,Pending
-Nike Training Club,Subscription,To be researched,To be researched,https://www.nike.com/ntc-app,Pending
-Nike Training Club,User Experience,To be researched,To be researched,To be researched,Pending
-Freeletics,Workout Features,To be researched,To be researched,https://www.freeletics.com,Pending
-Freeletics,Personalization,To be researched,To be researched,https://www.freeletics.com,Pending
-Freeletics,Subscription,To be researched,To be researched,https://www.freeletics.com,Pending
-Freeletics,User Experience,To be researched,To be researched,To be researched,Pending
+Nike Training Club,Workout Features,"Strength, Yoga, Pilates, Recovery and Mindfulness","Some video-on-demand features are region-restricted",https://www.nike.com/ntc-app,Verified
+Nike Training Club,Personalization,"Goal-setting and structured workout programs","Adaptive plan updates based on user feedback were not confirmed",https://www.nike.com/ntc-app,Partial
+Nike Training Club,Subscription,"Workout content is free for Nike Members","Nike Member account is required for member content",https://www.nike.com/ntc-app,Verified
+Nike Training Club,User Experience,"Trainer-led workouts and home/gym options","More user testing is needed",https://www.nike.com/ntc-app,Partial
+Freeletics,Workout Features,"Home, gym, running and equipment-based workouts","Full workout library requires Coach subscription",https://www.freeletics.com/en/faq/,Verified
+Freeletics,Personalization,"Coach adapts plans using performance and feedback","Personalized Coach plans require payment",https://www.freeletics.com/en/faq/,Verified
+Freeletics,Subscription,"Free version offers selected workouts and exercises","Personalized training requires paid subscription",https://www.freeletics.com/en/faq/,Verified
+Freeletics,User Experience,"Workout adjustments and exercise demonstrations","More user testing is needed",https://www.freeletics.com/en/faq/,Partial
