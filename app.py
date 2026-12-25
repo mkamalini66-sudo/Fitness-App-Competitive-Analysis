@@ -1,8 +1,10 @@
 
 import streamlit as st
 import pandas as pd
-from io import BytesIO
+import logging
+
 from pathlib import Path
+from io import BytesIO
 
 import config
 
@@ -23,8 +25,15 @@ from activity_tracker import (
     show_admin_activity_history
 )
 
+from notifications import (
+    show_notification_center,
+    show_admin_notification_panel
+)
 
+
+# --------------------------------------------------
 # PAGE CONFIGURATION
+# --------------------------------------------------
 
 st.set_page_config(
     page_title="Fitness App Competitive Analysis",
@@ -33,64 +42,66 @@ st.set_page_config(
 )
 
 
-# SESSION MANAGEMENT
+# --------------------------------------------------
+# LOGGING CONFIGURATION
+# --------------------------------------------------
 
-if "authenticated" not in st.session_state:
-    st.session_state["authenticated"] = False
+config.LOGS_DIR.mkdir(parents=True, exist_ok=True)
 
-if "username" not in st.session_state:
-    st.session_state["username"] = ""
-
-if "last_logged_page" not in st.session_state:
-    st.session_state["last_logged_page"] = ""
-
-
-# LOGIN
-
-if not st.session_state["authenticated"]:
-    show_authentication()
-    st.stop()
+logging.basicConfig(
+    filename=str(config.LOGS_DIR / "dashboard.log"),
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
 
 
-# CURRENT USER
+# --------------------------------------------------
+# INITIALIZE DIRECTORIES
+# --------------------------------------------------
 
-username = st.session_state["username"]
-user_role = get_user_role(username)
+config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+config.REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+config.IMAGES_DIR.mkdir(parents=True, exist_ok=True)
 
 
+# --------------------------------------------------
 # HELPER FUNCTIONS
+# --------------------------------------------------
 
 def load_csv(file_path):
+    """Load CSV file safely."""
+
+    path = Path(file_path)
+
+    if not path.exists():
+        return pd.DataFrame()
 
     try:
-        if Path(file_path).exists():
-            return pd.read_csv(file_path)
+        return pd.read_csv(path)
 
+    except (pd.errors.EmptyDataError, pd.errors.ParserError):
         return pd.DataFrame()
 
     except Exception as error:
-
-        st.warning(
-            f"Could not load {Path(file_path).name}: {error}"
-        )
-
+        logging.exception("CSV loading failed: %s", error)
         return pd.DataFrame()
 
 
 def show_dataframe(df):
+    """Display dataframe safely."""
 
-    if df.empty:
-        st.info("No data available yet.")
-
+    if df is None or df.empty:
+        st.info("No data available.")
     else:
         st.dataframe(
             df,
-            width="stretch",
+            use_container_width=True,
             hide_index=True
         )
 
 
 def create_excel_report():
+    """Create an Excel report containing project datasets."""
 
     output = BytesIO()
 
@@ -98,7 +109,10 @@ def create_excel_report():
         "Fitness Apps": config.FITNESS_DATA,
         "Verified Research": config.VERIFIED_DATA,
         "Social Media": config.SOCIAL_DATA,
-        "Scorecard": config.SCORECARD_DATA
+        "Competitor Scorecard": config.SCORECARD_DATA,
+        "Research Tracker": config.DATA_DIR / "research_tracker.csv",
+        "Activity Logs": config.DATA_DIR / "activity_logs.csv",
+        "Notifications": config.DATA_DIR / "notifications.csv"
     }
 
     with pd.ExcelWriter(
@@ -111,62 +125,96 @@ def create_excel_report():
             df = load_csv(file_path)
 
             if df.empty:
-
                 df = pd.DataFrame({
                     "Information": ["No data available"]
                 })
 
             df.to_excel(
                 writer,
-                sheet_name=sheet_name,
+                sheet_name=sheet_name[:31],
                 index=False
             )
 
     output.seek(0)
-
     return output
 
 
 def show_download_button(file_path, label):
+    """Display download button for an existing file."""
 
-    file_path = Path(file_path)
+    path = Path(file_path)
 
-    if file_path.exists():
+    if path.exists():
 
-        with open(file_path, "rb") as file:
+        with open(path, "rb") as file:
+            file_data = file.read()
 
-            st.download_button(
-                label=label,
-                data=file.read(),
-                file_name=file_path.name,
-                key=f"download_{file_path.name}"
-            )
-
-    else:
-        st.caption(
-            f"{file_path.name} is not available yet."
+        st.download_button(
+            label=label,
+            data=file_data,
+            file_name=path.name,
+            mime="application/octet-stream"
         )
 
-
-# LOAD DATA
-
-fitness_df = load_csv(config.FITNESS_DATA)
-verified_df = load_csv(config.VERIFIED_DATA)
-social_df = load_csv(config.SOCIAL_DATA)
-scorecard_df = load_csv(config.SCORECARD_DATA)
-
-seo_df = load_csv(
-    config.REPORTS_DIR / "seo_analysis_results.csv"
-)
-
-validation_df = load_csv(
-    config.REPORTS_DIR / "data_validation_report.csv"
-)
+    else:
+        st.warning(f"File not found: {path.name}")
 
 
-# NAVIGATION
+def show_csv_page(title, file_path, description=""):
+    """Reusable CSV data page."""
 
-pages = [
+    st.title(title)
+
+    if description:
+        st.write(description)
+
+    df = load_csv(file_path)
+
+    if df.empty:
+        st.warning("No data available. Please run the related analysis script.")
+        return
+
+    show_dataframe(df)
+
+    st.download_button(
+        label="Download CSV",
+        data=df.to_csv(index=False).encode("utf-8"),
+        file_name=Path(file_path).name,
+        mime="text/csv"
+    )
+
+
+# --------------------------------------------------
+# AUTHENTICATION
+# --------------------------------------------------
+
+if not st.session_state.get("authenticated", False):
+
+    show_authentication()
+    st.stop()
+
+
+username = st.session_state.get("username", "")
+user_role = get_user_role(username)
+
+if not username:
+    st.error("User session not found. Please login again.")
+    st.stop()
+
+
+# --------------------------------------------------
+# SIDEBAR
+# --------------------------------------------------
+
+st.sidebar.title("💪 Fitness Analysis")
+st.sidebar.write(f"Welcome, **{username}**")
+
+st.sidebar.caption(f"Role: {user_role}")
+
+st.sidebar.divider()
+
+
+user_pages = [
     "Home",
     "Application Comparison",
     "Verified Research",
@@ -175,6 +223,7 @@ pages = [
     "SEO Analysis",
     "Data Validation",
     "Research Tracker",
+    "Notification Center",
     "User Profile",
     "Change Password",
     "My Activity History",
@@ -182,278 +231,401 @@ pages = [
     "About Project"
 ]
 
+
+admin_pages = [
+    "Admin Dashboard",
+    "All User Activity Logs",
+    "Admin Notification Panel"
+]
+
+
 if user_role == "Admin":
 
-    pages.insert(1, "Admin Dashboard")
-    pages.insert(2, "All User Activity Logs")
+    pages = user_pages + admin_pages
 
+else:
 
-# SIDEBAR
+    pages = user_pages
 
-st.sidebar.title("💪 Fitness Analysis")
-
-st.sidebar.write(f"Logged in: **{username}**")
-st.sidebar.write(f"Role: **{user_role}**")
 
 selected_page = st.sidebar.radio(
-    "Navigate",
+    "Navigation",
     pages
 )
-
-
-# LOG PAGE VISIT ONLY WHEN PAGE CHANGES
-
-if st.session_state["last_logged_page"] != selected_page:
-
-    log_activity(
-        username,
-        "Page Visit",
-        selected_page
-    )
-
-    st.session_state["last_logged_page"] = selected_page
 
 
 st.sidebar.divider()
 
 if st.sidebar.button(
     "🚪 Logout",
-    width="stretch"
+    use_container_width=True
 ):
 
     logout_user()
+    st.rerun()
 
 
-# HOME
+# --------------------------------------------------
+# USER ACTIVITY TRACKING
+# --------------------------------------------------
+
+if st.session_state.get("last_logged_page") != selected_page:
+
+    log_activity(
+        username,
+        "Viewed Page",
+        selected_page
+    )
+
+    st.session_state["last_logged_page"] = selected_page
+
+    logging.info(
+        "%s opened %s",
+        username,
+        selected_page
+    )
+
+
+# --------------------------------------------------
+# HOME PAGE
+# --------------------------------------------------
 
 if selected_page == "Home":
 
     st.title("💪 Fitness App Competitive Analysis")
 
-    st.subheader("Nike Training Club vs Freeletics")
+    st.subheader(
+        "A Comparative Study of Nike Training Club and Freeletics"
+    )
 
-    st.success(f"Welcome, {username}!")
+    st.write(
+        "This project compares two fitness applications "
+        "based on their workout features, subscription models, "
+        "social media presence and competitive position."
+    )
+
+    fitness_df = load_csv(config.FITNESS_DATA)
+    verified_df = load_csv(config.VERIFIED_DATA)
+    social_df = load_csv(config.SOCIAL_DATA)
 
     col1, col2, col3 = st.columns(3)
 
-    col1.metric("Applications", len(fitness_df))
+    col1.metric(
+        "Fitness Applications",
+        len(fitness_df)
+    )
 
     col2.metric(
         "Verified Research Records",
         len(verified_df)
     )
 
-    verified_accounts = 0
-
-    if not social_df.empty and "Status" in social_df.columns:
-
-        verified_accounts = (
-            social_df["Status"].astype(str).str.lower()
-            == "verified"
-        ).sum()
-
     col3.metric(
-        "Verified Social Records",
-        int(verified_accounts)
+        "Social Media Records",
+        len(social_df)
     )
 
     st.divider()
 
-    st.subheader("Application Dataset")
+    st.subheader("Applications Under Study")
 
-    show_dataframe(fitness_df)
+    if not fitness_df.empty:
+
+        for _, app in fitness_df.iterrows():
+
+            with st.container(border=True):
+
+                st.subheader(str(app.get("App_Name", "Unknown")))
+
+                st.write(
+                    "Category: ",
+                    app.get("Category", "N/A")
+                )
+
+                st.write(
+                    "Subscription: ",
+                    app.get("Subscription", "N/A")
+                )
+
+                website = app.get("Website", "")
+
+                if pd.notna(website) and str(website).startswith("http"):
+                    st.markdown(
+                        f"[Visit Official Website]({website})"
+                    )
+
+    st.divider()
 
     st.subheader("Project Overview")
 
-    st.markdown("""
+    st.write("""
+    **Main Objectives:**
+
     - Compare fitness application features.
-    - Study workout categories.
-    - Review official research sources.
-    - Analyze social media presence.
-    - Track competitor research progress.
-    - Download project reports.
+    - Study subscription models.
+    - Analyze workout categories.
+    - Research social media presence.
+    - Identify strengths and weaknesses.
+    - Present findings through an interactive dashboard.
     """)
 
 
-# ADMIN DASHBOARD
-
-elif selected_page == "Admin Dashboard":
-
-    if get_user_role(username) == "Admin":
-        show_admin_dashboard()
-    else:
-        st.error("Access denied.")
-
-
-# ADMIN ACTIVITY LOGS
-
-elif selected_page == "All User Activity Logs":
-
-    if get_user_role(username) == "Admin":
-        show_admin_activity_history()
-    else:
-        st.error("Access denied.")
-
-
+# --------------------------------------------------
 # APPLICATION COMPARISON
+# --------------------------------------------------
 
 elif selected_page == "Application Comparison":
 
     st.title("📊 Application Comparison")
 
-    show_dataframe(fitness_df)
+    df = load_csv(config.FITNESS_DATA)
 
-    if not fitness_df.empty and "Workout_Types" in fitness_df.columns:
+    show_dataframe(df)
 
-        comparison_data = []
+    if not df.empty:
 
-        for _, row in fitness_df.iterrows():
+        st.subheader("Workout Type Comparison")
 
-            workouts = [
-                item.strip()
-                for item in str(row["Workout_Types"]).split(";")
-                if item.strip() and item.lower() != "nan"
-            ]
+        if "Workout_Types" in df.columns:
 
-            comparison_data.append({
-                "App_Name": row.get("App_Name", "Unknown"),
-                "Workout_Count": len(workouts)
-            })
+            comparison = []
 
-        chart_df = pd.DataFrame(comparison_data)
+            for _, row in df.iterrows():
 
-        if not chart_df.empty:
+                workout_types = str(
+                    row["Workout_Types"]
+                ).split(";")
 
-            st.subheader("Workout Category Comparison")
+                comparison.append({
+                    "App_Name": row["App_Name"],
+                    "Workout_Count": len([
+                        item for item in workout_types
+                        if item.strip()
+                    ])
+                })
+
+            comparison_df = pd.DataFrame(comparison)
 
             st.bar_chart(
-                chart_df.set_index("App_Name")
+                comparison_df.set_index("App_Name")
             )
 
-        st.caption(
-            "Counts represent listed categories, not workout quality."
-        )
+            show_dataframe(comparison_df)
 
 
+# --------------------------------------------------
 # VERIFIED RESEARCH
+# --------------------------------------------------
 
 elif selected_page == "Verified Research":
 
-    st.title("✅ Verified Research")
+    show_csv_page(
+        "✅ Verified Research",
+        config.VERIFIED_DATA,
+        "Research information collected from official sources."
+    )
 
-    show_dataframe(verified_df)
+    image_path = config.IMAGES_DIR / "verified_workout_comparison.png"
 
-    if not verified_df.empty and "Workout_Features" in verified_df.columns:
+    if image_path.exists():
 
-        feature_data = []
+        st.subheader("Verified Workout Comparison")
 
-        for _, row in verified_df.iterrows():
-
-            features = [
-                item.strip()
-                for item in str(row["Workout_Features"]).split(";")
-                if item.strip() and item.lower() != "nan"
-            ]
-
-            feature_data.append({
-                "App_Name": row.get("App_Name", "Unknown"),
-                "Feature_Count": len(features)
-            })
-
-        feature_df = pd.DataFrame(feature_data)
-
-        if not feature_df.empty:
-
-            st.subheader("Workout Feature Count")
-
-            st.bar_chart(
-                feature_df.set_index("App_Name")
-            )
+        st.image(
+            str(image_path),
+            use_container_width=True
+        )
 
 
+# --------------------------------------------------
 # SOCIAL MEDIA RESEARCH
+# --------------------------------------------------
 
 elif selected_page == "Social Media Research":
 
-    st.title("📱 Social Media Research")
+    show_csv_page(
+        "📱 Social Media Research",
+        config.SOCIAL_DATA,
+        "Social media accounts and verification status."
+    )
 
-    show_dataframe(social_df)
+    image_path = config.IMAGES_DIR / "verified_social_media.png"
 
-    if not social_df.empty and "Status" in social_df.columns:
+    if image_path.exists():
 
-        st.subheader("Research Status")
+        st.subheader("Social Media Analysis")
 
-        status_counts = (
-            social_df["Status"]
-            .fillna("Pending")
-            .value_counts()
+        st.image(
+            str(image_path),
+            use_container_width=True
         )
 
-        st.bar_chart(status_counts)
 
-
+# --------------------------------------------------
 # COMPETITOR SCORECARD
+# --------------------------------------------------
 
 elif selected_page == "Competitor Scorecard":
 
-    st.title("🏆 Competitor Scorecard")
+    show_csv_page(
+        "🏆 Competitor Scorecard",
+        config.SCORECARD_DATA,
+        "Comparison of competitor research status."
+    )
 
-    show_dataframe(scorecard_df)
+    image_path = config.IMAGES_DIR / "competitor_scorecard.png"
+
+    if image_path.exists():
+
+        st.subheader("Competitor Scorecard Chart")
+
+        st.image(
+            str(image_path),
+            use_container_width=True
+        )
 
 
+# --------------------------------------------------
 # SEO ANALYSIS
+# --------------------------------------------------
 
 elif selected_page == "SEO Analysis":
 
-    st.title("🔎 SEO Analysis")
+    seo_file = config.REPORTS_DIR / "seo_analysis_results.csv"
 
-    show_dataframe(seo_df)
+    show_csv_page(
+        "🔍 SEO Analysis",
+        seo_file,
+        "Website SEO information collected by the analysis script."
+    )
 
 
+# --------------------------------------------------
 # DATA VALIDATION
+# --------------------------------------------------
 
 elif selected_page == "Data Validation":
 
-    st.title("🧪 Data Validation")
+    validation_file = (
+        config.REPORTS_DIR / "data_validation_report.csv"
+    )
 
-    show_dataframe(validation_df)
+    show_csv_page(
+        "🛡️ Data Validation",
+        validation_file,
+        "Validation results for project datasets."
+    )
 
 
+# --------------------------------------------------
 # RESEARCH TRACKER
+# --------------------------------------------------
 
 elif selected_page == "Research Tracker":
 
-    st.title("📝 Research Tracker")
+    st.title("📋 Research Tracker")
 
     show_research_tracker()
 
 
+# --------------------------------------------------
+# NOTIFICATION CENTER
+# --------------------------------------------------
+
+elif selected_page == "Notification Center":
+
+    show_notification_center(username)
+
+
+# --------------------------------------------------
+# ADMIN NOTIFICATION PANEL
+# --------------------------------------------------
+
+elif selected_page == "Admin Notification Panel":
+
+    if get_user_role(username) != "Admin":
+
+        st.error("Access denied. Admin only.")
+
+    else:
+
+        show_admin_notification_panel()
+
+
+# --------------------------------------------------
 # USER PROFILE
+# --------------------------------------------------
 
 elif selected_page == "User Profile":
+
+    st.title("👤 User Profile")
 
     show_user_profile()
 
 
+# --------------------------------------------------
 # CHANGE PASSWORD
+# --------------------------------------------------
 
 elif selected_page == "Change Password":
+
+    st.title("🔐 Change Password")
 
     show_change_password()
 
 
+# --------------------------------------------------
 # MY ACTIVITY HISTORY
+# --------------------------------------------------
 
 elif selected_page == "My Activity History":
+
+    st.title("📜 My Activity History")
 
     show_activity_history()
 
 
+# --------------------------------------------------
+# ADMIN DASHBOARD
+# --------------------------------------------------
+
+elif selected_page == "Admin Dashboard":
+
+    if get_user_role(username) != "Admin":
+
+        st.error("Access denied. Admin only.")
+
+    else:
+
+        show_admin_dashboard()
+
+
+# --------------------------------------------------
+# ALL USER ACTIVITY LOGS
+# --------------------------------------------------
+
+elif selected_page == "All User Activity Logs":
+
+    if get_user_role(username) != "Admin":
+
+        st.error("Access denied. Admin only.")
+
+    else:
+
+        show_admin_activity_history()
+
+
+# --------------------------------------------------
 # DOWNLOAD REPORTS
+# --------------------------------------------------
 
 elif selected_page == "Download Reports":
 
     st.title("📥 Download Project Reports")
+
+    st.write(
+        "Download project datasets and generated reports."
+    )
 
     st.subheader("Excel Report")
 
@@ -462,22 +634,19 @@ elif selected_page == "Download Reports":
     st.download_button(
         label="Download Complete Excel Report",
         data=excel_file,
-        file_name="Fitness_App_Competitive_Analysis.xlsx",
-        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        file_name="Fitness_App_Complete_Report.xlsx",
+        mime=(
+            "application/vnd.openxmlformats-officedocument."
+            "spreadsheetml.sheet"
+        )
     )
 
     st.divider()
 
-    st.subheader("PDF Report")
-
-    show_download_button(
-        config.PDF_REPORT,
-        "Download PDF Report"
-    )
-
-    st.divider()
+    st.subheader("Individual Reports")
 
     report_files = [
+        config.PDF_REPORT,
         config.REPORTS_DIR / "competitor_analysis.md",
         config.REPORTS_DIR / "final_competitor_analysis_report.md",
         config.REPORTS_DIR / "seo_analysis_results.csv",
@@ -488,73 +657,79 @@ elif selected_page == "Download Reports":
 
     for report_file in report_files:
 
-        show_download_button(
-            report_file,
-            f"Download {report_file.name}"
-        )
+        report_path = Path(report_file)
 
-    st.divider()
+        if report_path.exists():
 
-    st.subheader("Project Charts")
-
-    image_files = [
-        config.IMAGES_DIR / "fitness_comparison.png",
-        config.IMAGES_DIR / "verified_workout_comparison.png",
-        config.IMAGES_DIR / "verified_social_media.png",
-        config.IMAGES_DIR / "competitor_research_status.png",
-        config.IMAGES_DIR / "workout_feature_comparison.png"
-    ]
-
-    for image_file in image_files:
-
-        show_download_button(
-            image_file,
-            f"Download {image_file.name}"
-        )
+            show_download_button(
+                report_path,
+                f"Download {report_path.name}"
+            )
 
 
+# --------------------------------------------------
 # ABOUT PROJECT
+# --------------------------------------------------
 
 elif selected_page == "About Project":
 
     st.title("ℹ️ About Project")
 
-    st.subheader(
-        "Digital Competitive Analysis of Fitness Applications"
+    st.subheader(config.PROJECT_NAME)
+
+    st.write(
+        "Project Version: ",
+        config.PROJECT_VERSION
     )
 
     st.write(
-        "A comparative study of Nike Training Club and Freeletics."
+        "Project Author: ",
+        config.PROJECT_AUTHOR
     )
 
-    st.markdown("""
-    **Technologies Used**
+    st.divider()
 
-    - Python
-    - Streamlit
-    - Pandas
-    - Matplotlib
-    - CSV
-    - Git and GitHub
+    st.subheader("Technologies Used")
 
-    **Main Objectives**
+    technologies = [
+        "Python",
+        "Streamlit",
+        "Pandas",
+        "Matplotlib",
+        "Plotly",
+        "CSV",
+        "Git",
+        "GitHub"
+    ]
 
-    1. Compare application features.
-    2. Study workout categories.
-    3. Analyze social media presence.
-    4. Review SEO information.
-    5. Track competitor research.
-    6. Generate downloadable reports.
+    for technology in technologies:
+        st.write("✓", technology)
+
+    st.divider()
+
+    st.subheader("Project Objectives")
+
+    st.write("""
+    1. Analyze fitness applications.
+    2. Compare workout features.
+    3. Study subscription models.
+    4. Research social media platforms.
+    5. Analyze competitor strengths.
+    6. Build an interactive dashboard.
+    7. Generate downloadable reports.
     """)
 
-    st.write("Project Version:", config.PROJECT_VERSION)
-    st.write("Project Author:", config.PROJECT_AUTHOR)
 
-
+# --------------------------------------------------
 # FOOTER
+# --------------------------------------------------
 
-st.divider()
+st.sidebar.divider()
 
-st.caption(
-    "Fitness App Competitive Analysis | Python & Streamlit Project"
+st.sidebar.caption(
+    "Fitness App Competitive Analysis"
+)
+
+st.sidebar.caption(
+    f"Version: {config.PROJECT_VERSION}"
 )
