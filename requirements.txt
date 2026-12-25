@@ -6,3 +6,4 @@ jupyter
 requests
 beautifulsoup4
 streamlit
+reportlab
