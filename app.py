@@ -1,23 +1,30 @@
 
 import streamlit as st
 import pandas as pd
-import logging
 from io import BytesIO
 from pathlib import Path
 
 import config
+
 from auth import (
     show_authentication,
     show_change_password,
     show_user_profile,
+    show_admin_dashboard,
+    get_user_role,
     logout_user
 )
+
 from research_tracker import show_research_tracker
 
+from activity_tracker import (
+    log_activity,
+    show_activity_history,
+    show_admin_activity_history
+)
 
-# --------------------------------------------------
+
 # PAGE CONFIGURATION
-# --------------------------------------------------
 
 st.set_page_config(
     page_title="Fitness App Competitive Analysis",
@@ -26,9 +33,7 @@ st.set_page_config(
 )
 
 
-# --------------------------------------------------
 # SESSION MANAGEMENT
-# --------------------------------------------------
 
 if "authenticated" not in st.session_state:
     st.session_state["authenticated"] = False
@@ -36,50 +41,24 @@ if "authenticated" not in st.session_state:
 if "username" not in st.session_state:
     st.session_state["username"] = ""
 
+if "last_logged_page" not in st.session_state:
+    st.session_state["last_logged_page"] = ""
 
-# --------------------------------------------------
-# LOGIN CHECK
-# --------------------------------------------------
+
+# LOGIN
 
 if not st.session_state["authenticated"]:
     show_authentication()
     st.stop()
 
 
-# --------------------------------------------------
-# ADMIN CHECK
-# --------------------------------------------------
+# CURRENT USER
 
-current_username = st.session_state["username"]
-
-is_admin = (
-    current_username.strip().lower()
-    == str(config.ADMIN_USERNAME).strip().lower()
-    and str(config.ADMIN_USERNAME).strip() != ""
-)
+username = st.session_state["username"]
+user_role = get_user_role(username)
 
 
-# --------------------------------------------------
-# LOGGING
-# --------------------------------------------------
-
-config.LOGS_DIR.mkdir(parents=True, exist_ok=True)
-
-logging.basicConfig(
-    filename=str(config.LOGS_DIR / "dashboard.log"),
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s"
-)
-
-logging.info(
-    "Dashboard accessed by %s",
-    current_username
-)
-
-
-# --------------------------------------------------
 # HELPER FUNCTIONS
-# --------------------------------------------------
 
 def load_csv(file_path):
 
@@ -90,9 +69,11 @@ def load_csv(file_path):
         return pd.DataFrame()
 
     except Exception as error:
+
         st.warning(
             f"Could not load {Path(file_path).name}: {error}"
         )
+
         return pd.DataFrame()
 
 
@@ -130,6 +111,7 @@ def create_excel_report():
             df = load_csv(file_path)
 
             if df.empty:
+
                 df = pd.DataFrame({
                     "Information": ["No data available"]
                 })
@@ -166,9 +148,7 @@ def show_download_button(file_path, label):
         )
 
 
-# --------------------------------------------------
-# LOAD PROJECT DATA
-# --------------------------------------------------
+# LOAD DATA
 
 fitness_df = load_csv(config.FITNESS_DATA)
 verified_df = load_csv(config.VERIFIED_DATA)
@@ -184,18 +164,7 @@ validation_df = load_csv(
 )
 
 
-# --------------------------------------------------
-# SIDEBAR
-# --------------------------------------------------
-
-st.sidebar.title("💪 Fitness Analysis")
-
-st.sidebar.write(
-    f"Logged in as: **{current_username}**"
-)
-
-if is_admin:
-    st.sidebar.success("Admin Access")
+# NAVIGATION
 
 pages = [
     "Home",
@@ -208,18 +177,42 @@ pages = [
     "Research Tracker",
     "User Profile",
     "Change Password",
+    "My Activity History",
     "Download Reports",
     "About Project"
 ]
 
-# Admin page is only added for the configured admin username.
-if is_admin:
+if user_role == "Admin":
+
     pages.insert(1, "Admin Dashboard")
+    pages.insert(2, "All User Activity Logs")
+
+
+# SIDEBAR
+
+st.sidebar.title("💪 Fitness Analysis")
+
+st.sidebar.write(f"Logged in: **{username}**")
+st.sidebar.write(f"Role: **{user_role}**")
 
 selected_page = st.sidebar.radio(
     "Navigate",
     pages
 )
+
+
+# LOG PAGE VISIT ONLY WHEN PAGE CHANGES
+
+if st.session_state["last_logged_page"] != selected_page:
+
+    log_activity(
+        username,
+        "Page Visit",
+        selected_page
+    )
+
+    st.session_state["last_logged_page"] = selected_page
+
 
 st.sidebar.divider()
 
@@ -227,64 +220,47 @@ if st.sidebar.button(
     "🚪 Logout",
     width="stretch"
 ):
+
     logout_user()
 
 
-# --------------------------------------------------
 # HOME
-# --------------------------------------------------
 
 if selected_page == "Home":
 
     st.title("💪 Fitness App Competitive Analysis")
 
-    st.subheader(
-        "Nike Training Club vs Freeletics"
-    )
+    st.subheader("Nike Training Club vs Freeletics")
 
-    st.success(
-        f"Welcome, {current_username}!"
-    )
+    st.success(f"Welcome, {username}!")
 
     col1, col2, col3 = st.columns(3)
 
-    with col1:
-        st.metric(
-            "Applications",
-            len(fitness_df)
-        )
+    col1.metric("Applications", len(fitness_df))
 
-    with col2:
-        st.metric(
-            "Verified Research Records",
-            len(verified_df)
-        )
+    col2.metric(
+        "Verified Research Records",
+        len(verified_df)
+    )
 
-    with col3:
+    verified_accounts = 0
 
-        verified_accounts = 0
+    if not social_df.empty and "Status" in social_df.columns:
 
-        if (
-            not social_df.empty
-            and "Status" in social_df.columns
-        ):
+        verified_accounts = (
+            social_df["Status"].astype(str).str.lower()
+            == "verified"
+        ).sum()
 
-            verified_accounts = (
-                social_df["Status"]
-                .astype(str)
-                .str.lower()
-                .eq("verified")
-                .sum()
-            )
-
-        st.metric(
-            "Verified Social Records",
-            int(verified_accounts)
-        )
+    col3.metric(
+        "Verified Social Records",
+        int(verified_accounts)
+    )
 
     st.divider()
 
     st.subheader("Application Dataset")
+
     show_dataframe(fitness_df)
 
     st.subheader("Project Overview")
@@ -299,130 +275,27 @@ if selected_page == "Home":
     """)
 
 
-# --------------------------------------------------
 # ADMIN DASHBOARD
-# --------------------------------------------------
 
 elif selected_page == "Admin Dashboard":
 
-    # Additional access check
-    if not is_admin:
-        st.error("You are not authorized to access this page.")
-        st.stop()
-
-    st.title("🛡️ Admin Dashboard")
-
-    st.write(
-        "Manage and review registered account information."
-    )
-
-    users_file = config.DATA_DIR / "users.csv"
-
-    if not users_file.exists():
-
-        st.warning("No registered users found.")
-
+    if get_user_role(username) == "Admin":
+        show_admin_dashboard()
     else:
-
-        try:
-
-            users_df = pd.read_csv(
-                users_file,
-                dtype=str
-            ).fillna("")
-
-            if "Username" not in users_df.columns:
-                st.error("User data format is invalid.")
-                st.stop()
-
-            total_users = len(users_df)
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.metric(
-                    "Total Registered Users",
-                    total_users
-                )
-
-            with col2:
-                st.metric(
-                    "Admin Account",
-                    current_username
-                )
-
-            st.divider()
-
-            st.subheader("👥 Registered Users")
-
-            # Display only safe account information.
-            display_columns = ["Username"]
-
-            if "Created_At" in users_df.columns:
-                display_columns.append("Created_At")
-
-            safe_users_df = users_df[display_columns].copy()
-
-            safe_users_df.columns = [
-                "Username"
-                if column == "Username"
-                else "Registration Date"
-                for column in safe_users_df.columns
-            ]
-
-            show_dataframe(safe_users_df)
-
-            if "Created_At" in users_df.columns:
-
-                st.divider()
-
-                st.subheader("📈 User Registration Statistics")
-
-                dates = pd.to_datetime(
-                    users_df["Created_At"],
-                    errors="coerce"
-                ).dropna()
-
-                if not dates.empty:
-
-                    registration_counts = (
-                        dates.dt.date
-                        .value_counts()
-                        .sort_index()
-                    )
-
-                    registration_df = pd.DataFrame({
-                        "Registration Date": registration_counts.index.astype(str),
-                        "New Users": registration_counts.values
-                    })
-
-                    st.line_chart(
-                        registration_df.set_index(
-                            "Registration Date"
-                        )
-                    )
-
-                else:
-                    st.info(
-                        "Registration date information is not available yet."
-                    )
-
-            st.divider()
-
-            st.caption(
-                "Password hashes and salts are intentionally hidden."
-            )
-
-        except Exception as error:
-
-            st.error(
-                f"Could not load user information: {error}"
-            )
+        st.error("Access denied.")
 
 
-# --------------------------------------------------
+# ADMIN ACTIVITY LOGS
+
+elif selected_page == "All User Activity Logs":
+
+    if get_user_role(username) == "Admin":
+        show_admin_activity_history()
+    else:
+        st.error("Access denied.")
+
+
 # APPLICATION COMPARISON
-# --------------------------------------------------
 
 elif selected_page == "Application Comparison":
 
@@ -430,29 +303,20 @@ elif selected_page == "Application Comparison":
 
     show_dataframe(fitness_df)
 
-    if (
-        not fitness_df.empty
-        and "Workout_Types" in fitness_df.columns
-    ):
+    if not fitness_df.empty and "Workout_Types" in fitness_df.columns:
 
         comparison_data = []
 
         for _, row in fitness_df.iterrows():
 
-            workout_text = str(row["Workout_Types"])
-
             workouts = [
                 item.strip()
-                for item in workout_text.split(";")
-                if item.strip()
-                and item.lower() != "nan"
+                for item in str(row["Workout_Types"]).split(";")
+                if item.strip() and item.lower() != "nan"
             ]
 
             comparison_data.append({
-                "App_Name": row.get(
-                    "App_Name",
-                    "Unknown"
-                ),
+                "App_Name": row.get("App_Name", "Unknown"),
                 "Workout_Count": len(workouts)
             })
 
@@ -460,9 +324,7 @@ elif selected_page == "Application Comparison":
 
         if not chart_df.empty:
 
-            st.subheader(
-                "Workout Category Comparison"
-            )
+            st.subheader("Workout Category Comparison")
 
             st.bar_chart(
                 chart_df.set_index("App_Name")
@@ -473,9 +335,7 @@ elif selected_page == "Application Comparison":
         )
 
 
-# --------------------------------------------------
 # VERIFIED RESEARCH
-# --------------------------------------------------
 
 elif selected_page == "Verified Research":
 
@@ -483,10 +343,7 @@ elif selected_page == "Verified Research":
 
     show_dataframe(verified_df)
 
-    if (
-        not verified_df.empty
-        and "Workout_Features" in verified_df.columns
-    ):
+    if not verified_df.empty and "Workout_Features" in verified_df.columns:
 
         feature_data = []
 
@@ -494,18 +351,12 @@ elif selected_page == "Verified Research":
 
             features = [
                 item.strip()
-                for item in str(
-                    row["Workout_Features"]
-                ).split(";")
-                if item.strip()
-                and item.lower() != "nan"
+                for item in str(row["Workout_Features"]).split(";")
+                if item.strip() and item.lower() != "nan"
             ]
 
             feature_data.append({
-                "App_Name": row.get(
-                    "App_Name",
-                    "Unknown"
-                ),
+                "App_Name": row.get("App_Name", "Unknown"),
                 "Feature_Count": len(features)
             })
 
@@ -520,9 +371,7 @@ elif selected_page == "Verified Research":
             )
 
 
-# --------------------------------------------------
 # SOCIAL MEDIA RESEARCH
-# --------------------------------------------------
 
 elif selected_page == "Social Media Research":
 
@@ -530,10 +379,7 @@ elif selected_page == "Social Media Research":
 
     show_dataframe(social_df)
 
-    if (
-        not social_df.empty
-        and "Status" in social_df.columns
-    ):
+    if not social_df.empty and "Status" in social_df.columns:
 
         st.subheader("Research Status")
 
@@ -546,9 +392,7 @@ elif selected_page == "Social Media Research":
         st.bar_chart(status_counts)
 
 
-# --------------------------------------------------
 # COMPETITOR SCORECARD
-# --------------------------------------------------
 
 elif selected_page == "Competitor Scorecard":
 
@@ -557,9 +401,7 @@ elif selected_page == "Competitor Scorecard":
     show_dataframe(scorecard_df)
 
 
-# --------------------------------------------------
 # SEO ANALYSIS
-# --------------------------------------------------
 
 elif selected_page == "SEO Analysis":
 
@@ -568,9 +410,7 @@ elif selected_page == "SEO Analysis":
     show_dataframe(seo_df)
 
 
-# --------------------------------------------------
 # DATA VALIDATION
-# --------------------------------------------------
 
 elif selected_page == "Data Validation":
 
@@ -579,9 +419,7 @@ elif selected_page == "Data Validation":
     show_dataframe(validation_df)
 
 
-# --------------------------------------------------
 # RESEARCH TRACKER
-# --------------------------------------------------
 
 elif selected_page == "Research Tracker":
 
@@ -590,27 +428,28 @@ elif selected_page == "Research Tracker":
     show_research_tracker()
 
 
-# --------------------------------------------------
 # USER PROFILE
-# --------------------------------------------------
 
 elif selected_page == "User Profile":
 
     show_user_profile()
 
 
-# --------------------------------------------------
 # CHANGE PASSWORD
-# --------------------------------------------------
 
 elif selected_page == "Change Password":
 
     show_change_password()
 
 
-# --------------------------------------------------
+# MY ACTIVITY HISTORY
+
+elif selected_page == "My Activity History":
+
+    show_activity_history()
+
+
 # DOWNLOAD REPORTS
-# --------------------------------------------------
 
 elif selected_page == "Download Reports":
 
@@ -647,8 +486,6 @@ elif selected_page == "Download Reports":
         config.REPORTS_DIR / "data_validation_report.csv"
     ]
 
-    st.subheader("Other Project Reports")
-
     for report_file in report_files:
 
         show_download_button(
@@ -676,9 +513,7 @@ elif selected_page == "Download Reports":
         )
 
 
-# --------------------------------------------------
 # ABOUT PROJECT
-# --------------------------------------------------
 
 elif selected_page == "About Project":
 
@@ -712,20 +547,11 @@ elif selected_page == "About Project":
     6. Generate downloadable reports.
     """)
 
-    st.write(
-        "Project Version:",
-        config.PROJECT_VERSION
-    )
-
-    st.write(
-        "Project Author:",
-        config.PROJECT_AUTHOR
-    )
+    st.write("Project Version:", config.PROJECT_VERSION)
+    st.write("Project Author:", config.PROJECT_AUTHOR)
 
 
-# --------------------------------------------------
 # FOOTER
-# --------------------------------------------------
 
 st.divider()
 
