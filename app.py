@@ -2,7 +2,6 @@ import streamlit as st
 import pandas as pd
 import logging
 import zipfile
-
 from pathlib import Path
 from io import BytesIO
 
@@ -40,13 +39,15 @@ except ImportError:
     show_dashboard_analytics = None
     ANALYTICS_AVAILABLE = False
 
-
 try:
     from analytics_report import generate_pdf_report
     PDF_REPORT_AVAILABLE = True
-except ImportError:
+    PDF_REPORT_ERROR = None
+
+except Exception as error:
     generate_pdf_report = None
     PDF_REPORT_AVAILABLE = False
+    PDF_REPORT_ERROR = str(error)
 
 
 try:
@@ -1028,11 +1029,13 @@ elif selected_page == "Download Reports":
     st.subheader("📄 Automated Analytics PDF Report")
 
     if not PDF_REPORT_AVAILABLE:
-
         st.warning(
-            "analytics_report.py is missing or does not contain "
-            "generate_pdf_report(). Other dashboard features are available."
+        "PDF report import failed."
         )
+
+        st.error(
+        f"Actual error: {PDF_REPORT_ERROR}"
+    )
 
     else:
 
