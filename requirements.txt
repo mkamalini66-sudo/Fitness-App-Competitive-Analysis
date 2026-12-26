@@ -1,8 +1,11 @@
+
+streamlit
 pandas
 matplotlib
-streamlit
+plotly
 requests
 beautifulsoup4
 reportlab
+openpyxl
 pytest
 pytest-html
