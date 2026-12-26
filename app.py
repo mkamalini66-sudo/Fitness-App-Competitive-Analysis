@@ -834,22 +834,19 @@ elif selected_page == "Competitor Scorecard":
     )
 
     image_path = (
-    config.IMAGES_DIR / "competitor_scorecard.png"
-)
+        config.IMAGES_DIR / "competitor_scorecard.png"
+    )
 
-if image_path.exists():
-    try:
-        st.image(
-            str(image_path),
-            use_container_width=True
-        )
-    except Exception as error:
-        st.warning(
-            "Scorecard image is not valid. "
-            "Please regenerate the chart. "
-            "The scorecard data is still available."
-        )
-
+    if image_path.exists():
+        try:
+            st.image(
+                str(image_path),
+                use_container_width=True
+            )
+        except Exception as error:
+            st.warning(
+                "Unable to display competitor scorecard image."
+            )
 # ==========================================
 # SEO ANALYSIS
 # ==========================================
