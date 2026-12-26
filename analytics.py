@@ -1,12 +1,49 @@
 
-import streamlit as st
 import pandas as pd
-import config
+import matplotlib.pyplot as plt
 
 from pathlib import Path
+from datetime import datetime
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import (
+    SimpleDocTemplate,
+    Paragraph,
+    Spacer,
+    Table,
+    TableStyle,
+    Image,
+    PageBreak
+)
+
+import config
 
 
-def load_file(file_path):
+# ==================================================
+# FILE PATHS
+# ==================================================
+
+REPORTS_DIR = config.REPORTS_DIR
+DATA_DIR = config.DATA_DIR
+IMAGES_DIR = config.IMAGES_DIR
+
+PDF_PATH = (
+    REPORTS_DIR / "Fitness_App_Analytics_Report.pdf"
+)
+
+REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+IMAGES_DIR.mkdir(parents=True, exist_ok=True)
+
+
+# ==================================================
+# LOAD CSV FILE
+# ==================================================
+
+def load_data(file_path):
+
     path = Path(file_path)
 
     if not path.exists():
@@ -15,309 +52,548 @@ def load_file(file_path):
     try:
         return pd.read_csv(path)
 
-    except (pd.errors.EmptyDataError, pd.errors.ParserError):
+    except Exception:
         return pd.DataFrame()
 
 
-def show_dashboard_analytics():
+# ==================================================
+# FORMAT TABLE DATA
+# ==================================================
 
-    st.title("📊 Dashboard Analytics")
+def dataframe_to_table(df, max_rows=10):
 
-    st.write(
-        "User statistics, login activity and project usage analytics."
+    if df.empty:
+        return [["Information"], ["No data available"]]
+
+    display_df = df.head(max_rows).fillna("")
+
+    headers = [
+        str(column)
+        for column in display_df.columns
+    ]
+
+    rows = [
+        [
+            str(value)
+            for value in row
+        ]
+        for row in display_df.values.tolist()
+    ]
+
+    return [headers] + rows
+
+
+# ==================================================
+# CREATE USER ROLE CHART
+# ==================================================
+
+def create_user_chart(users):
+
+    chart_path = IMAGES_DIR / "analytics_user_chart.png"
+
+    if users.empty or "Role" not in users.columns:
+        return None
+
+    role_counts = users["Role"].fillna(
+        "User"
+    ).value_counts()
+
+    if role_counts.empty:
+        return None
+
+    plt.figure(figsize=(7, 4))
+
+    role_counts.plot(
+        kind="bar",
+        title="User Role Distribution"
     )
 
-    # ---------------------------------
-    # LOAD DATA
-    # ---------------------------------
+    plt.xlabel("Role")
+    plt.ylabel("Number of Users")
 
-    users = load_file(config.DATA_DIR / "users.csv")
+    plt.tight_layout()
+    plt.savefig(chart_path, dpi=150)
+    plt.close()
 
-    activities = load_file(
-        config.DATA_DIR / "activity_logs.csv"
+    return chart_path
+
+
+# ==================================================
+# CREATE ACTIVITY CHART
+# ==================================================
+
+def create_activity_chart(activities):
+
+    chart_path = IMAGES_DIR / "analytics_activity_chart.png"
+
+    if activities.empty or "Activity" not in activities.columns:
+        return None
+
+    activity_counts = activities[
+        "Activity"
+    ].fillna("Unknown").value_counts().head(10)
+
+    if activity_counts.empty:
+        return None
+
+    plt.figure(figsize=(8, 4))
+
+    activity_counts.plot(
+        kind="bar",
+        title="Top User Activities"
     )
 
-    notifications = load_file(
-        config.DATA_DIR / "notifications.csv"
+    plt.xlabel("Activity")
+    plt.ylabel("Count")
+
+    plt.xticks(rotation=30, ha="right")
+
+    plt.tight_layout()
+    plt.savefig(chart_path, dpi=150)
+    plt.close()
+
+    return chart_path
+
+
+# ==================================================
+# GENERATE PDF REPORT
+# ==================================================
+
+def generate_pdf_report():
+
+    users = load_data(
+        DATA_DIR / "users.csv"
     )
 
-    # ---------------------------------
-    # USER STATISTICS
-    # ---------------------------------
+    activities = load_data(
+        DATA_DIR / "activity_logs.csv"
+    )
 
-    st.header("👥 User Statistics")
+    notifications = load_data(
+        DATA_DIR / "notifications.csv"
+    )
+
+    fitness_apps = load_data(
+        config.FITNESS_DATA
+    )
+
+    # ----------------------------------------------
+    # CALCULATE STATISTICS
+    # ----------------------------------------------
 
     total_users = len(users)
 
-    if not users.empty and "Role" in users.columns:
+    total_activities = len(activities)
 
-        admin_count = (
-            users["Role"].astype(str).str.lower() == "admin"
-        ).sum()
+    total_notifications = len(notifications)
 
-        normal_users = total_users - admin_count
+    total_apps = len(fitness_apps)
 
-    else:
-        admin_count = 0
-        normal_users = total_users
+    if (
+        not notifications.empty
+        and "Is_Read" in notifications.columns
+    ):
 
-    col1, col2, col3 = st.columns(3)
-
-    col1.metric("Total Users", total_users)
-    col2.metric("Admin Users", int(admin_count))
-    col3.metric("Normal Users", int(normal_users))
-
-    # ---------------------------------
-    # USER ROLE CHART
-    # ---------------------------------
-
-    if not users.empty and "Role" in users.columns:
-
-        st.subheader("User Role Distribution")
-
-        role_data = (
-            users["Role"]
-            .fillna("User")
-            .value_counts()
+        unread_notifications = (
+            notifications["Is_Read"]
+            .astype(str)
+            .str.lower()
+            .isin(["false", "0", "no"])
+            .sum()
         )
-
-        st.bar_chart(role_data)
-
-    st.divider()
-
-    # ---------------------------------
-    # ACTIVITY STATISTICS
-    # ---------------------------------
-
-    st.header("📈 Activity Statistics")
-
-    if activities.empty:
-
-        st.info("No activity data available.")
 
     else:
 
-        required_columns = [
-            "Username",
-            "Activity",
-            "Page",
-            "Timestamp"
-        ]
+        unread_notifications = 0
 
-        if all(
-            column in activities.columns
-            for column in required_columns
-        ):
+    # ----------------------------------------------
+    # CREATE CHARTS
+    # ----------------------------------------------
 
-            activities["Timestamp"] = pd.to_datetime(
-                activities["Timestamp"],
-                errors="coerce"
-            )
+    user_chart = create_user_chart(users)
 
-            activities = activities.dropna(
-                subset=["Timestamp"]
-            )
+    activity_chart = create_activity_chart(activities)
 
-            total_activities = len(activities)
+    # ----------------------------------------------
+    # PDF DOCUMENT
+    # ----------------------------------------------
 
-            unique_active_users = (
-                activities["Username"].nunique()
-            )
+    document = SimpleDocTemplate(
+        str(PDF_PATH),
+        pagesize=A4,
+        rightMargin=40,
+        leftMargin=40,
+        topMargin=40,
+        bottomMargin=40
+    )
 
-            login_count = (
-                activities["Activity"].astype(str)
-                .str.lower() == "login"
-            ).sum()
+    styles = getSampleStyleSheet()
 
-            col1, col2, col3 = st.columns(3)
+    story = []
 
-            col1.metric(
-                "Total Activities",
-                total_activities
-            )
+    # ----------------------------------------------
+    # TITLE
+    # ----------------------------------------------
 
-            col2.metric(
-                "Active Users",
-                unique_active_users
-            )
-
-            col3.metric(
-                "Login Events",
-                int(login_count)
-            )
-
-            # DAILY ACTIVITY
-
-            st.subheader("Daily Activity")
-
-            daily_activity = (
-                activities
-                .set_index("Timestamp")
-                .resample("D")
-                .size()
-            )
-
-            st.line_chart(daily_activity)
-
-            # ACTIVITY TYPE
-
-            st.subheader("Activity Type Distribution")
-
-            activity_types = (
-                activities["Activity"]
-                .value_counts()
-            )
-
-            st.bar_chart(activity_types)
-
-            # MOST ACTIVE USERS
-
-            st.subheader("Most Active Users")
-
-            active_users = (
-                activities["Username"]
-                .value_counts()
-                .head(10)
-            )
-
-            st.bar_chart(active_users)
-
-            st.dataframe(
-                active_users.rename("Activity_Count"),
-                use_container_width=True
-            )
-
-            # MOST VISITED PAGES
-
-            st.subheader("Most Visited Pages")
-
-            page_visits = (
-                activities["Page"]
-                .value_counts()
-                .head(10)
-            )
-
-            st.bar_chart(page_visits)
-
-            # DAILY LOGIN REPORT
-
-            st.subheader("Daily Login Report")
-
-            login_data = activities[
-                activities["Activity"].astype(str)
-                .str.lower() == "login"
-            ].copy()
-
-            if not login_data.empty:
-
-                login_data["Date"] = (
-                    login_data["Timestamp"].dt.date
-                )
-
-                daily_logins = (
-                    login_data.groupby("Date")
-                    .size()
-                    .reset_index(name="Login_Count")
-                )
-
-                st.dataframe(
-                    daily_logins,
-                    use_container_width=True,
-                    hide_index=True
-                )
-
-            else:
-
-                st.info("No login records available.")
-
-        else:
-
-            st.warning(
-                "Activity CSV is missing required columns."
-            )
-
-    st.divider()
-
-    # ---------------------------------
-    # NOTIFICATION STATISTICS
-    # ---------------------------------
-
-    st.header("🔔 Notification Statistics")
-
-    if notifications.empty:
-
-        st.info("No notification records available.")
-
-    else:
-
-        total_notifications = len(notifications)
-
-        if "Is_Read" in notifications.columns:
-
-            read_status = (
-                notifications["Is_Read"]
-                .astype(str)
-                .str.lower()
-                .isin(["true", "1", "yes"])
-            )
-
-            read_count = int(read_status.sum())
-            unread_count = total_notifications - read_count
-
-        else:
-
-            read_count = 0
-            unread_count = total_notifications
-
-        col1, col2, col3 = st.columns(3)
-
-        col1.metric(
-            "Total Notifications",
-            total_notifications
+    story.append(
+        Paragraph(
+            "Fitness App Competitive Analysis",
+            styles["Title"]
         )
+    )
 
-        col2.metric(
-            "Read Notifications",
-            read_count
+    story.append(
+        Paragraph(
+            "Automated Dashboard Analytics Report",
+            styles["Heading2"]
         )
+    )
 
-        col3.metric(
-            "Unread Notifications",
-            unread_count
+    story.append(Spacer(1, 15))
+
+    story.append(
+        Paragraph(
+            f"Generated On: {datetime.now().strftime('%d-%m-%Y %H:%M:%S')}",
+            styles["Normal"]
         )
+    )
 
-        if "Type" in notifications.columns:
+    story.append(Spacer(1, 20))
 
-            st.subheader("Notification Type Distribution")
+    # ----------------------------------------------
+    # PROJECT SUMMARY
+    # ----------------------------------------------
 
-            st.bar_chart(
-                notifications["Type"].value_counts()
-            )
-
-    st.divider()
-
-    # ---------------------------------
-    # DOWNLOAD ANALYTICS
-    # ---------------------------------
-
-    st.header("📥 Download Analytics")
-
-    if not activities.empty:
-
-        st.download_button(
-            "Download Activity Analytics CSV",
-            data=activities.to_csv(index=False).encode("utf-8"),
-            file_name="activity_analytics.csv",
-            mime="text/csv"
+    story.append(
+        Paragraph(
+            "1. Project Summary",
+            styles["Heading1"]
         )
+    )
+
+    summary_data = [
+
+        ["Metric", "Total"],
+
+        ["Registered Users", str(total_users)],
+
+        ["User Activities", str(total_activities)],
+
+        ["Notifications", str(total_notifications)],
+
+        ["Unread Notifications", str(unread_notifications)],
+
+        ["Fitness Applications", str(total_apps)]
+
+    ]
+
+    summary_table = Table(
+        summary_data,
+        colWidths=[280, 150]
+    )
+
+    summary_table.setStyle(
+        TableStyle([
+
+            ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+
+            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+
+            ("PADDING", (0, 0), (-1, -1), 8)
+
+        ])
+    )
+
+    story.append(summary_table)
+
+    story.append(Spacer(1, 20))
+
+    # ----------------------------------------------
+    # USER INFORMATION
+    # ----------------------------------------------
+
+    story.append(
+        Paragraph(
+            "2. User Information",
+            styles["Heading1"]
+        )
+    )
 
     if not users.empty:
 
-        st.download_button(
-            "Download User Statistics CSV",
-            data=users.to_csv(index=False).encode("utf-8"),
-            file_name="user_statistics.csv",
-            mime="text/csv"
+        safe_users = users.drop(
+            columns=[
+                "Salt",
+                "Password_Hash"
+            ],
+            errors="ignore"
         )
 
-    st.success("Dashboard analytics loaded successfully!")
+        user_table = Table(
+            dataframe_to_table(safe_users),
+            repeatRows=1
+        )
+
+        user_table.setStyle(
+            TableStyle([
+
+                ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+
+                ("VALIGN", (0, 0), (-1, -1), "TOP")
+
+            ])
+        )
+
+        story.append(user_table)
+
+    else:
+
+        story.append(
+            Paragraph(
+                "No user records available.",
+                styles["Normal"]
+            )
+        )
+
+    story.append(Spacer(1, 20))
+
+    # ----------------------------------------------
+    # USER CHART
+    # ----------------------------------------------
+
+    if user_chart and Path(user_chart).exists():
+
+        story.append(
+            Paragraph(
+                "3. User Role Distribution",
+                styles["Heading1"]
+            )
+        )
+
+        story.append(
+            Image(
+                str(user_chart),
+                width=6 * inch,
+                height=3.2 * inch
+            )
+        )
+
+        story.append(Spacer(1, 15))
+
+    # ----------------------------------------------
+    # ACTIVITY INFORMATION
+    # ----------------------------------------------
+
+    story.append(
+        Paragraph(
+            "4. User Activity Analysis",
+            styles["Heading1"]
+        )
+    )
+
+    if not activities.empty:
+
+        activity_table = Table(
+            dataframe_to_table(activities),
+            repeatRows=1
+        )
+
+        activity_table.setStyle(
+            TableStyle([
+
+                ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+
+                ("VALIGN", (0, 0), (-1, -1), "TOP")
+
+            ])
+        )
+
+        story.append(activity_table)
+
+    else:
+
+        story.append(
+            Paragraph(
+                "No activity records available.",
+                styles["Normal"]
+            )
+        )
+
+    story.append(Spacer(1, 15))
+
+    # ----------------------------------------------
+    # ACTIVITY CHART
+    # ----------------------------------------------
+
+    if activity_chart and Path(activity_chart).exists():
+
+        story.append(
+            Paragraph(
+                "5. Activity Chart",
+                styles["Heading1"]
+            )
+        )
+
+        story.append(
+            Image(
+                str(activity_chart),
+                width=6 * inch,
+                height=3.2 * inch
+            )
+        )
+
+    story.append(PageBreak())
+
+    # ----------------------------------------------
+    # NOTIFICATION INFORMATION
+    # ----------------------------------------------
+
+    story.append(
+        Paragraph(
+            "6. Notification Analysis",
+            styles["Heading1"]
+        )
+    )
+
+    if not notifications.empty:
+
+        notification_table = Table(
+            dataframe_to_table(notifications),
+            repeatRows=1
+        )
+
+        notification_table.setStyle(
+            TableStyle([
+
+                ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+
+                ("VALIGN", (0, 0), (-1, -1), "TOP")
+
+            ])
+        )
+
+        story.append(notification_table)
+
+    else:
+
+        story.append(
+            Paragraph(
+                "No notification records available.",
+                styles["Normal"]
+            )
+        )
+
+    story.append(Spacer(1, 20))
+
+    # ----------------------------------------------
+    # FITNESS APPLICATION INFORMATION
+    # ----------------------------------------------
+
+    story.append(
+        Paragraph(
+            "7. Fitness Application Comparison",
+            styles["Heading1"]
+        )
+    )
+
+    if not fitness_apps.empty:
+
+        fitness_table = Table(
+            dataframe_to_table(fitness_apps),
+            repeatRows=1
+        )
+
+        fitness_table.setStyle(
+            TableStyle([
+
+                ("BACKGROUND", (0, 0), (-1, 0), colors.darkblue),
+
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+
+                ("FONTSIZE", (0, 0), (-1, -1), 7),
+
+                ("VALIGN", (0, 0), (-1, -1), "TOP")
+
+            ])
+        )
+
+        story.append(fitness_table)
+
+    else:
+
+        story.append(
+            Paragraph(
+                "No fitness application records available.",
+                styles["Normal"]
+            )
+        )
+
+    # ----------------------------------------------
+    # CONCLUSION
+    # ----------------------------------------------
+
+    story.append(Spacer(1, 25))
+
+    story.append(
+        Paragraph(
+            "8. Conclusion",
+            styles["Heading1"]
+        )
+    )
+
+    story.append(
+        Paragraph(
+            """
+            This report summarizes the available project datasets,
+            registered users, activity records, notifications and
+            fitness application information. The report reflects
+            the data currently stored in the project CSV files.
+            """,
+            styles["Normal"]
+        )
+    )
+
+    # ----------------------------------------------
+    # BUILD PDF
+    # ----------------------------------------------
+
+    document.build(story)
+
+    return PDF_PATH
+
+
+# ==================================================
+# TEST
+# ==================================================
+
+if __name__ == "__main__":
+
+    generated_file = generate_pdf_report()
+
+    print("PDF report generated successfully!")
+
+    print("Saved at:", generated_file)
